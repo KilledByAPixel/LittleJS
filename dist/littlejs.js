@@ -35,7 +35,7 @@ const engineName = 'LittleJS';
  *  @type {string}
  *  @default
  *  @memberof Engine */
-const engineVersion = '1.31.1';
+const engineVersion = '1.31.2';
 
 /** Frames per second to update
  *  @type {number}
@@ -455,7 +455,8 @@ function engineLoadingScreenDraw(elapsed)
     if (headlessMode || !loadingScreen || elapsed < .5) return;
     inputClear();
     engineUpdateCanvas();
-    loadingScreen(engineLoadsDone / engineLoads.length);
+    // the loads can be over by here, seen on Apple browsers and not explained, issue 186
+    engineLoads && loadingScreen(engineLoadsDone / engineLoads.length);
 }
 
 /**
