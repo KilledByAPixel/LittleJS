@@ -3,7 +3,7 @@
 What changed in each release, newest first. Releases before 1.20.0 are on the
 [GitHub releases page](https://github.com/KilledByAPixel/LittleJS/releases).
 
-## Unreleased
+## 1.31.1 - 2026-11-29
 
 ### New Changes
 - A `SpriteAnimation` frame time can be a list, a time for each frame, and `animation.duration` is the seconds to show each frame once

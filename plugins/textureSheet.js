@@ -501,7 +501,7 @@ function atlasAnimation(atlas, name, frameTime=.1)
     return animation;
 }
 
-// run a load in the queue:a load that throws is reported, let go of so the next call loads it again (failed), as
+// run a load in the queue: a load that throws is reported, let go of so the next call loads it again (failed), as
 // one whose file did not load is, and the loads after it carry on; the pending count always comes back down, and the
 // sheets upload to webgl once per batch, when the last pending load finishes
 function textureSheetQueueJob(name, job, failed)

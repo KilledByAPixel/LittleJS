@@ -569,7 +569,7 @@ function spriteAnimationFrame(animation, f)
 
 ///////////////////////////////////////////////////////////////////////////////
 /**
- * SpriteAnimator -A character's animations by name, like idle, walk and attack, and the one showing now
+ * SpriteAnimator - A character's animations by name, like idle, walk and attack, and the one showing now
  * - Each clip is a SpriteAnimation and keeps its own mode, loop, play or pingPong
  * - set starts a clip over only when it changes or a play of it has ended, so it can be called every update
  * - Read tileInfo each frame for the frame to draw, as with a SpriteAnimation

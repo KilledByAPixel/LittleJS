@@ -130,6 +130,10 @@ declare module "littlejsengine" {
          * - Its number in an animation named like run_0, run_1
          */
         groupIndex?: number;
+        /**
+         * - Seconds it shows for in an animation, from an Aseprite sheet
+         */
+        duration?: number;
     };
     /**
      * The draw state a batch was drawn under, as render3DCaptureBatchState takes it: the fields of RENDER3D_STATE_FIELDS
@@ -580,13 +584,32 @@ declare module "littlejsengine" {
     export type TiledProperty = {
         name: string;
         /**
-         * - string, int, float, bool, color, file or object, string when left out
+         * - string, int, float, bool, color, file, object, class or list, string when left out
          */
         type?: string;
         /**
-         * - a color is a string, an object an id
+         * - a color is a string, an object an
+         * id, a class its members by name and a list its items
          */
-        value: string | number | boolean;
+        value: string | number | boolean | ObjectProperties | Array<TiledListItem>;
+        /**
+         * - A class property's class
+         */
+        propertytype?: string;
+    };
+    /**
+     * An item of a Tiled list property, which Tiled 1.12 and on keep with its type, read as its value
+     */
+    export type TiledListItem = {
+        /**
+         * - As a property's type
+         */
+        type: string;
+        value: string | number | boolean | ObjectProperties | Array<TiledListItem>;
+        /**
+         * - A class item's class
+         */
+        propertytype?: string;
     };
     /**
      * The properties of an object type, its defaults or the values an object was made with, by name
@@ -1796,7 +1819,7 @@ declare module "littlejsengine" {
          *  @type {Array<number>|undefined} */
         paletteTiles: Array<number> | undefined;
         /** @property {boolean|undefined} - Which level editor opens: true the 3D one, false the 2D one, undefined the
-         *  3D one when a level was loaded with level3DLoad and there is a Render3DPlugin
+         *  3D one when there is a Render3DPlugin and a level was loaded with level3DLoad or the game has no tile layers
          *  @type {boolean|undefined} */
         use3D: boolean | undefined;
         /** @property {string|undefined} - The tool of the game's own that is on, one added with addTool, undefined
@@ -1864,7 +1887,8 @@ declare module "littlejsengine" {
         /** True while the editor is open, the game is paused under it
          *  @return {boolean} */
         get isOpen(): boolean;
-        /** True when the editor in use is the 3D one, as use3D says or since a 3D level was loaded
+        /** True when the editor in use is the 3D one, as use3D says, since a 3D level was loaded, or in a 3D
+         *  game with no tile layers
          *  @return {boolean} */
         get is3D(): boolean;
         /** The 2D editor's edit functions, for a key, a button or a tool of the game's own: map, the Tiled map; layer,
@@ -3796,10 +3820,13 @@ declare module "littlejsengine" {
      * - loop, play and pingPong each start over from the first frame; stop holds the current one
      * - play(onEnd) calls onEnd once the play ends, on the first read after it, since there is no update to call it
      * - Frames follow each other along the row and on into the next row of the sheet, as tileInfo.frame counts them
+     * - Each frame can show for a time of its own, a list of seconds, as Aseprite times them; atlasAnimation makes one
+     * - At a negative speed it plays backward from the last frame, in every mode
      * - SpriteAnimator switches between a character's animations by name
      * @example
      * const walk = new SpriteAnimation(tile(0, 16), 4, .1); // four frames, a tenth of a second each
      * const attack = new SpriteAnimation(tile(4, 16), 3, .05).play(); // once, then holds the last frame
+     * const swing = new SpriteAnimation(tile(8, 16), 3, [.3, .05, .2]); // a long wind up, a quick hit
      * // in update: this.tileInfo = (attack.isDone ? walk : attack).tileInfo;
      * @memberof Draw
      */
@@ -3807,14 +3834,15 @@ declare module "littlejsengine" {
         /** Create an animation over a run of frames, looping from the start
          *  @param {TileInfo} tileInfo - The first frame
          *  @param {number} frameCount - How many frames, one or more
-         *  @param {number} [frameTime] - Seconds each frame shows for */
-        constructor(tileInfo: TileInfo, frameCount: number, frameTime?: number);
+         *  @param {number|Array<number>} [frameTime] - Seconds each frame shows for, or a list of them, one a frame */
+        constructor(tileInfo: TileInfo, frameCount: number, frameTime?: number | number[]);
         /** @property {TileInfo} - The first frame, the others follow it as tileInfo.frame counts them */
         firstTile: TileInfo;
         /** @property {number} - How many frames */
         frameCount: number;
-        /** @property {number} - Seconds each frame shows for */
-        frameTime: number;
+        /** @property {number|Array<number>} - Seconds each frame shows for, or a list of them, one a frame
+         *  @type {number|Array<number>} */
+        frameTime: number | Array<number>;
         /** @property {number} - Rate multiplier, 2 plays twice as fast; set it before starting */
         speed: number;
         /** @property {'loop'|'once'|'pingPong'} - How it runs, set by loop, play and pingPong
@@ -3848,6 +3876,9 @@ declare module "littlejsengine" {
         /** How many frames have gone by since the start, fractional
          *  @return {number} */
         get elapsedFrames(): number;
+        /** Seconds to show each frame once, at a speed of 1
+         *  @return {number} */
+        get duration(): number;
         /** The frame showing now, 0 to frameCount-1
          *  @return {number} */
         get frame(): number;
@@ -5661,8 +5692,16 @@ declare module "littlejsengine" {
     /** A custom property of a Tiled map, layer or object
      *  @typedef {Object} TiledProperty
      *  @property {string} name
-     *  @property {string} [type] - string, int, float, bool, color, file or object, string when left out
-     *  @property {string|number|boolean} value - a color is a string, an object an id
+     *  @property {string} [type] - string, int, float, bool, color, file, object, class or list, string when left out
+     *  @property {string|number|boolean|ObjectProperties|Array<TiledListItem>} value - a color is a string, an object an
+     *  id, a class its members by name and a list its items
+     *  @property {string} [propertytype] - A class property's class
+     *  @memberof TileLayers */
+    /** An item of a Tiled list property, which Tiled 1.12 and on keep with its type, read as its value
+     *  @typedef {Object} TiledListItem
+     *  @property {string} type - As a property's type
+     *  @property {string|number|boolean|ObjectProperties|Array<TiledListItem>} value
+     *  @property {string} [propertytype] - A class item's class
      *  @memberof TileLayers */
     /** The properties of an object type, its defaults or the values an object was made with, by name
      *  @typedef {Object<string, any>} ObjectProperties
@@ -13845,6 +13884,22 @@ declare module "littlejsengine" {
     export function loadAtlas(imageSrc: string, jsonSrc: string | any, padding?: number): {
         [x: string]: TileInfo;
     };
+    /** Make a SpriteAnimation of an animation in an atlas from loadAtlas, once it has loaded
+     *  - Each frame shows for its time in an Aseprite sheet, the frames of other atlases for frameTime
+     *  - An Aseprite tag plays its way: pingpong as pingPong, reverse and pingpong_reverse at a speed of -1
+     *  - A new animation each call, as each character needs its own; a single sprite is an animation of one frame
+     *  @param {Object<string, TileInfo>} atlas - What loadAtlas handed back
+     *  @param {string} name - The animation's name, its Aseprite tag or a name like run of run_0, run_1
+     *  @param {number} [frameTime] - Seconds each frame shows for, when the atlas gives no times
+     *  @return {SpriteAnimation}
+     *  @example
+     *  const atlas = loadAtlas('hero.png', 'hero.json');
+     *  await spritesReady();
+     *  const attack = atlasAnimation(atlas, 'attack').play();
+     *  @memberof TextureSheets */
+    export function atlasAnimation(atlas: {
+        [x: string]: TileInfo;
+    }, name: string, frameTime?: number): SpriteAnimation;
     /** A frame of an atlas, as parseAtlas reads it, in pixels
      *  @typedef {Object} AtlasFrame
      *  @property {string} name - Its name in the atlas, without the file extension
@@ -13854,6 +13909,7 @@ declare module "littlejsengine" {
      *  @property {Vector2} sourceSize - Its size before it was trimmed
      *  @property {boolean} rotated - The packer turned it
      *  @property {number} [groupIndex] - Its number in an animation named like run_0, run_1
+     *  @property {number} [duration] - Seconds it shows for in an animation, from an Aseprite sheet
      *  @memberof TextureSheets */
     /** Parse atlas json into a list of named frame groups, used by loadAtlas
      *  - Accepts TexturePacker json (hash and array) and Aseprite json

@@ -35,7 +35,7 @@ const engineName = 'LittleJS';
  *  @type {string}
  *  @default
  *  @memberof Engine */
-const engineVersion = '1.31.0';
+const engineVersion = '1.31.1';
 
 /** Frames per second to update
  *  @type {number}
@@ -5911,10 +5911,13 @@ class TextureInfo
  * - loop, play and pingPong each start over from the first frame; stop holds the current one
  * - play(onEnd) calls onEnd once the play ends, on the first read after it, since there is no update to call it
  * - Frames follow each other along the row and on into the next row of the sheet, as tileInfo.frame counts them
+ * - Each frame can show for a time of its own, a list of seconds, as Aseprite times them; atlasAnimation makes one
+ * - At a negative speed it plays backward from the last frame, in every mode
  * - SpriteAnimator switches between a character's animations by name
  * @example
  * const walk = new SpriteAnimation(tile(0, 16), 4, .1); // four frames, a tenth of a second each
  * const attack = new SpriteAnimation(tile(4, 16), 3, .05).play(); // once, then holds the last frame
+ * const swing = new SpriteAnimation(tile(8, 16), 3, [.3, .05, .2]); // a long wind up, a quick hit
  * // in update: this.tileInfo = (attack.isDone ? walk : attack).tileInfo;
  * @memberof Draw
  */
@@ -5923,16 +5926,18 @@ class SpriteAnimation
     /** Create an animation over a run of frames, looping from the start
      *  @param {TileInfo} tileInfo - The first frame
      *  @param {number} frameCount - How many frames, one or more
-     *  @param {number} [frameTime] - Seconds each frame shows for */
+     *  @param {number|Array<number>} [frameTime] - Seconds each frame shows for, or a list of them, one a frame */
     constructor(tileInfo, frameCount, frameTime=.1)
     {
         false&&ASSERT(tileInfo instanceof TileInfo, 'the first frame must be a TileInfo');
-        false&&ASSERT(frameCount >= 1 && frameTime > 0, 'an animation needs at least one frame and a positive frame time');
+        false&&ASSERT(frameCount >= 1 && (isArray(frameTime) ? frameTime.length === frameCount && frameTime.every((t)=> t > 0) :
+            frameTime > 0), 'an animation needs at least one frame and a positive frame time, or one for each frame');
         /** @property {TileInfo} - The first frame, the others follow it as tileInfo.frame counts them */
         this.firstTile = tileInfo;
         /** @property {number} - How many frames */
         this.frameCount = frameCount;
-        /** @property {number} - Seconds each frame shows for */
+        /** @property {number|Array<number>} - Seconds each frame shows for, or a list of them, one a frame
+         *  @type {number|Array<number>} */
         this.frameTime = frameTime;
         /** @property {number} - Rate multiplier, 2 plays twice as fast; set it before starting */
         this.speed = 1;
@@ -5987,9 +5992,34 @@ class SpriteAnimation
      *  @return {number} */
     get elapsedFrames()
     {
+        const t = (time - this.startTime) * this.speed, times = this.frameTime;
+        let f;
+        if (!isArray(times))
+            f = t / times;
+        else
+        {
+            // frames of their own times: whole runs of the mode, then the steps of this one gone by, each as long as
+            // the frame it shows, so pingPong's way back and a backward play time each frame as it shows
+            const n = this.frameCount, steps = this.mode == 'pingPong' ? max(2 * n - 2, 1) : n;
+            const s = this.speed < 0 ? -1 : 1, step = (k)=> times[spriteAnimationFrame(this, s * k)];
+            let run = 0, k = 0;
+            for (let i = 0; i < steps; ++i) run += step(i);
+            const runs = floor(abs(t) / run);
+            let rest = abs(t) - runs * run;
+            while (k < steps - 1 && rest >= step(k)) rest -= step(k++);
+            f = s * (runs * steps + k + rest / step(k));
+        }
         // time steps by 1/60, so a whole number of frames can come out a hair under it, snapped so each lasts the same
-        const f = (time - this.startTime) * this.speed / this.frameTime, r = round(f);
+        const r = round(f);
         return abs(f - r) < 1e-6 ? r : f;
+    }
+
+    /** Seconds to show each frame once, at a speed of 1
+     *  @return {number} */
+    get duration()
+    {
+        const times = this.frameTime;
+        return isArray(times) ? times.reduce((a, b)=> a + b, 0) : times * this.frameCount;
     }
 
     /** The frame showing now, 0 to frameCount-1
@@ -6001,13 +6031,7 @@ class SpriteAnimation
             return this.heldFrame;
         // backward a frame shows from when the count reaches it until the next, as forward, so the first shows
         // for as long as the rest
-        const n = this.frameCount, f = this.speed < 0 ? ceil(this.elapsedFrames) : floor(this.elapsedFrames);
-        if (this.mode == 'once') // backward it counts down from the last frame, showing it from the start
-            return clamp(this.speed < 0 ? n - 1 + f : f, 0, n - 1);
-        if (this.mode == 'loop')
-            return mod(f, n);
-        const period = max(2 * n - 2, 1), k = mod(f, period); // there and back, the ends once each
-        return k < n ? k : period - k;
+        return spriteAnimationFrame(this, this.speed < 0 ? ceil(this.elapsedFrames) : floor(this.elapsedFrames));
     }
 
     /** The tile of the frame showing now
@@ -6027,6 +6051,18 @@ class SpriteAnimation
         }
         return done;
     }
+}
+
+// the frame an animation shows a whole number of frames in, counted down from the last frame at a negative speed
+function spriteAnimationFrame(animation, f)
+{
+    const n = animation.frameCount, start = animation.speed < 0 ? n - 1 : 0;
+    if (animation.mode == 'once')
+        return clamp(start + f, 0, n - 1);
+    if (animation.mode == 'loop')
+        return mod(start + f, n);
+    const period = max(2 * n - 2, 1), k = mod(start + f, period); // there and back, the ends once each
+    return k < n ? k : period - k;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -10956,8 +10992,17 @@ function zzfxG
 /** A custom property of a Tiled map, layer or object
  *  @typedef {Object} TiledProperty
  *  @property {string} name
- *  @property {string} [type] - string, int, float, bool, color, file or object, string when left out
- *  @property {string|number|boolean} value - a color is a string, an object an id
+ *  @property {string} [type] - string, int, float, bool, color, file, object, class or list, string when left out
+ *  @property {string|number|boolean|ObjectProperties|Array<TiledListItem>} value - a color is a string, an object an
+ *  id, a class its members by name and a list its items
+ *  @property {string} [propertytype] - A class property's class
+ *  @memberof TileLayers */
+
+/** An item of a Tiled list property, which Tiled 1.12 and on keep with its type, read as its value
+ *  @typedef {Object} TiledListItem
+ *  @property {string} type - As a property's type
+ *  @property {string|number|boolean|ObjectProperties|Array<TiledListItem>} value
+ *  @property {string} [propertytype] - A class item's class
  *  @memberof TileLayers */
 
 /** The properties of an object type, its defaults or the values an object was made with, by name
@@ -11696,6 +11741,23 @@ function objectLayersMergeMember(before, member, warn, name, fromText)
     return objectLayersMergeClass(before, member, warn, name, fromText);
 }
 
+// a Tiled property's value as a game writes it: a list, from Tiled 1.12, keeps each item as {type, value}, read as
+// its value, and a list inside a class or another list is read the same way; an item not kept so, as a map written
+// by hand has, is taken as it is
+function objectLayersTiledValue(type, value)
+{
+    const kept = (item)=> objectPropertyPlain(item) && typeof item.type == 'string' && 'value' in item;
+    if (type === 'list' && isArray(value))
+        return value.map((item)=> kept(item) ? objectLayersTiledValue(item.type, item.value) : item);
+    if (type !== 'class' || !objectPropertyPlain(value))
+        return value;
+    const members = {};
+    for (const [key, member] of Object.entries(value))
+        objectPropertySet(members, key, isArray(member) && member.every(kept) ?
+            objectLayersTiledValue('list', member) : objectLayersTiledValue('class', member));
+    return members;
+}
+
 // the defaults of an object's type, each copied for it, then its properties in Tiled over them
 function objectLayersProperties(type, object, tileMapData)
 {
@@ -11710,7 +11772,7 @@ function objectLayersProperties(type, object, tileMapData)
     let name;
     for (const property of list)
     {
-        const {value} = property;
+        const value = objectLayersTiledValue(property.type, property.value);
         name = property.name;
         const fallback = objectPropertyDefault(type.defaults, name);
         if (property.type === 'color' && (fallback == null || isColor(fallback)))
@@ -24440,6 +24502,8 @@ const textureSheetLoaded = /* @__PURE__ */ new Map;
 const textureSheetLoadKey = (...parts)=> parts.map((p)=> isVector2(p) ? p.x + ',' + p.y : String(p)).join('|');
 // a load whose file failed is forgotten, so loading it again tries again, as when the server comes back
 const textureSheetLoadFailed = (key, loaded)=> textureSheetLoaded.get(key) === loaded && textureSheetLoaded.delete(key);
+// how each animation of an atlas plays, by the atlas loadAtlas handed back, then by name, for atlasAnimation
+const textureSheetAtlasAnimations = /* @__PURE__ */ new WeakMap;
 
 /**
  * Texture Sheet - A texture that images are packed into as they load
@@ -24852,6 +24916,11 @@ function loadAtlas(imageSrc, jsonSrc, padding=textureSheetPadding)
                 // as its own, a frame named __proto__ too, which assigned would set the atlas's prototype; a sprite
                 // packed after a frame took its name takes it back
                 objectPropertySet(atlas, group.name, tile);
+                // how it plays, for atlasAnimation: its frames, their times when every frame has one, and its direction
+                const times = group.frames.every((f)=> f.duration) ? group.frames.map((f)=> f.duration) : undefined;
+                textureSheetAtlasAnimations.has(atlas) || textureSheetAtlasAnimations.set(atlas, new Map);
+                textureSheetAtlasAnimations.get(atlas).set(group.name,
+                    {frameCount: group.frames.length, times, direction: group.direction});
                 // each frame of a group made from names under its own name too, gem1 of gem1, gem2 and gem3, separate
                 // sprites in a pack exported by file name, unless a sprite of that name is in the atlas
                 if (group.named)
@@ -24868,6 +24937,31 @@ function loadAtlas(imageSrc, jsonSrc, padding=textureSheetPadding)
     }, ()=> textureSheetLoadFailed(key, atlas));
 
     return atlas;
+}
+
+/** Make a SpriteAnimation of an animation in an atlas from loadAtlas, once it has loaded
+ *  - Each frame shows for its time in an Aseprite sheet, the frames of other atlases for frameTime
+ *  - An Aseprite tag plays its way: pingpong as pingPong, reverse and pingpong_reverse at a speed of -1
+ *  - A new animation each call, as each character needs its own; a single sprite is an animation of one frame
+ *  @param {Object<string, TileInfo>} atlas - What loadAtlas handed back
+ *  @param {string} name - The animation's name, its Aseprite tag or a name like run of run_0, run_1
+ *  @param {number} [frameTime] - Seconds each frame shows for, when the atlas gives no times
+ *  @return {SpriteAnimation}
+ *  @example
+ *  const atlas = loadAtlas('hero.png', 'hero.json');
+ *  await spritesReady();
+ *  const attack = atlasAnimation(atlas, 'attack').play();
+ *  @memberof TextureSheets */
+function atlasAnimation(atlas, name, frameTime=.1)
+{
+    const tileInfo = Object.hasOwn(atlas, name) ? atlas[name] : undefined;
+    false&&ASSERT(tileInfo instanceof TileInfo, 'atlasAnimation: the atlas has no sprite of that name, or has not loaded yet; ' +
+        'await spritesReady() first', name);
+    const group = textureSheetAtlasAnimations.get(atlas)?.get(name), direction = group?.direction;
+    const animation = new SpriteAnimation(tileInfo, group?.frameCount || 1, group?.times || frameTime);
+    direction?.startsWith('pingpong') && animation.pingPong();
+    direction?.endsWith('reverse') && (animation.speed = -1);
+    return animation;
 }
 
 // run a load in the queue: a load that throws is reported, let go of so the next call loads it again (failed), as
@@ -24901,6 +24995,7 @@ function textureSheetQueueJob(name, job, failed)
  *  @property {Vector2} sourceSize - Its size before it was trimmed
  *  @property {boolean} rotated - The packer turned it
  *  @property {number} [groupIndex] - Its number in an animation named like run_0, run_1
+ *  @property {number} [duration] - Seconds it shows for in an animation, from an Aseprite sheet
  *  @memberof TextureSheets */
 
 /** Parse atlas json into a list of named frame groups, used by loadAtlas
@@ -24939,12 +25034,15 @@ function parseAtlas(data)
         // and a trimmed part placed a pixel over its untrimmed size, the same rounding, loses that pixel
         const over = (o, s, source)=> o + s - source > 0 && o + s - source <= 1 ? source - o : s;
         size.x = over(offset.x, size.x, sourceSize.x), size.y = over(offset.y, size.y, sourceSize.y);
-        return {
+        const frame = {
             name: String(name).replace(/\.[^.\\/]+$/, ''), // strip file extension
             pos:        vec2(f.frame.x + (f.rotated ? iy : ix), f.frame.y + (f.rotated ? ix : iy)), // turned in the image
             size, offset, sourceSize,
             rotated:    !!f.rotated,
         };
+        // Aseprite times each frame in milliseconds
+        Number.isFinite(f.duration) && f.duration > 0 && (frame.duration = f.duration / 1e3);
+        return frame;
     });
     bad && console.warn(`loadAtlas: ${bad} frame entries have no frame rect, no name or a field that is not a ` +
         'number, left out');
