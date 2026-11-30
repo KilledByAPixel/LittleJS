@@ -452,7 +452,8 @@ function engineLoadingScreenDraw(elapsed)
     if (headlessMode || !loadingScreen || elapsed < .5) return;
     inputClear();
     engineUpdateCanvas();
-    loadingScreen(engineLoadsDone / engineLoads.length);
+    // the loads can be over by here, seen on Apple browsers and not explained, issue 186
+    engineLoads && loadingScreen(engineLoadsDone / engineLoads.length);
 }
 
 /**

@@ -3,6 +3,11 @@
 What changed in each release, newest first. Releases before 1.20.0 are on the
 [GitHub releases page](https://github.com/KilledByAPixel/LittleJS/releases).
 
+## Unreleased
+
+### Fixes
+- The loading screen no longer throws when the loads are over by the time it draws, an error reported from Apple browsers (issue 186)
+
 ## 1.31.1 - 2026-11-29
 
 ### New Changes

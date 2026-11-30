@@ -102,3 +102,15 @@ test('the default loading screen is on', ()=>
     const { run } = loadEngine();
     assert.equal(run('typeof loadingScreen'), 'function');
 });
+
+test('startup finishing while the loading screen sets up its frame draws no loading screen and throws nothing', async ()=>
+{
+    // issue 186, seen only on Apple browsers: the loads were gone by the time the progress was read
+    const { run, init } = startGame(()=> {});
+    await init;
+    run(`var draws = 0; headlessMode = false; loadingScreen = ()=> { ++draws; };
+        engineLoads = [1]; engineUpdateCanvas = ()=> {}; engineLoadingScreenDraw(1)`);
+    assert.equal(run('draws'), 1, 'it draws while loading');
+    run('engineUpdateCanvas = ()=> { engineLoads = undefined; }; engineLoadingScreenDraw(1)');
+    assert.equal(run('draws'), 1, 'and not once loading is over');
+});
