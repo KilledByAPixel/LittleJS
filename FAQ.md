@@ -9,6 +9,7 @@ If you don't find an answer here, feel free to ask the community or check the do
 - [How do I set up a basic LittleJS project?](#how-do-i-set-up-a-basic-littlejs-project)
 - [How do I use LittleJS as an ES module?](#how-do-i-use-littlejs-as-an-es-module)
 - [How do I use LittleJS with TypeScript?](#how-do-i-use-littlejs-with-typescript)
+- [How do I use an unreleased version of LittleJS?](#how-do-i-use-an-unreleased-version-of-littlejs)
 - [Why do I see a blank screen when I run my game?](#why-do-i-see-a-blank-screen-when-i-run-my-game)
 - [Why does my game say a name "has already been declared"?](#why-does-my-game-say-a-name-has-already-been-declared)
 - [Do I need a local server to run LittleJS games, and how do I set one up?](#do-i-need-a-local-server-to-run-littlejs-games-and-how-do-i-set-one-up)
@@ -216,6 +217,17 @@ engineInit(gameInit, gameUpdate, gameUpdatePost, gameRender, gameRenderPost, ['t
 ```
 
 See [examples/typescript/](examples/typescript/) for a complete TypeScript project with `tsconfig.json`. You can also adapt the Vite starter — Vite supports TypeScript out of the box, just rename `src/main.js` to `src/main.ts` and update the `index.html` script reference.
+
+### How do I use an unreleased version of LittleJS?
+
+The `dist` folder in the repository is the last release. To use what is on main, build it from a clone of the repository, into a folder of your project:
+
+```
+npm --prefix LittleJS ci
+node LittleJS/src/engineBuild.mjs --out-dir vendor/littlejs
+```
+
+`--out-dir` is from the folder the command runs in, other files there are left alone, and the clone's own `dist` is not touched. With no `--out-dir`, or with `npm run build`, it builds to the clone's `dist`.
 
 ### Why do I see a blank screen when I run my game?
 

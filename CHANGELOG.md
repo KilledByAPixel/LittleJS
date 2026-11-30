@@ -9,12 +9,13 @@ What changed in each release, newest first. Releases before 1.20.0 are on the
 - A `SpriteAnimation` frame time can be a list, a time for each frame, and `animation.duration` is the seconds to show each frame once
 - `atlasAnimation(atlas, name)` makes a `SpriteAnimation` of an atlas animation, with an Aseprite sheet's frame times and the tag's direction; `parseAtlas` gives each Aseprite frame its `duration` in seconds
 - The level editor key in a 3D game with no level and no tile layers opens the 3D editor, a camera to fly around the game with and an empty level to place things in, kept by Save and not autosaved, where it opened the 2D editor with nothing to show
+- The engine's build takes `--out-dir`, a folder to build to in place of `dist`, so a project can build an unreleased engine from a checkout and leave it clean (issue 190)
 
 ### Breaking Changes
 - A `SpriteAnimation` that loops or ping pongs at a negative speed starts on its last frame and counts down, as a play backward did, where it showed the first frame before the last
 
 ### Fixes
-- `objectLayersLoad` reads a Tiled list property, which Tiled 1.11 and on write with each item as `{type, value}`, as a plain list of the values, in a class property or a list too, each item read against its default's item as before (issue 188)
+- `objectLayersLoad` reads a Tiled list property, which Tiled 1.12 and on write with each item as `{type, value}`, as a plain list of the values, in a class property or a list too, each item read against its default's item as before (issue 188)
 
 ## 1.31.0 - 2026-11-19
 

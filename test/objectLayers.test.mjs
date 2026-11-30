@@ -161,7 +161,7 @@ test('a Vector2 string must be exactly two numbers, anything else keeps the defa
 
 test('a Tiled list, its items kept as {type, value}, is read as a list, in a class and a list too', () =>
 {
-    // as Tiled 1.11 writes a list property, issue 188
+    // as Tiled 1.12 writes a list property, issue 188
     const { run, warnings } = engine();
     const item = (type, value, extra={})=> ({ type, value, ...extra });
     const r = JSON.parse(run(`(()=>

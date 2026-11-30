@@ -87,7 +87,7 @@
  *  @property {string} [propertytype] - A class property's class
  *  @memberof TileLayers */
 
-/** An item of a Tiled list property, which Tiled 1.11 and on keep with its type, read as its value
+/** An item of a Tiled list property, which Tiled 1.12 and on keep with its type, read as its value
  *  @typedef {Object} TiledListItem
  *  @property {string} type - As a property's type
  *  @property {string|number|boolean|ObjectProperties|Array<TiledListItem>} value
@@ -830,7 +830,7 @@ function objectLayersMergeMember(before, member, warn, name, fromText)
     return objectLayersMergeClass(before, member, warn, name, fromText);
 }
 
-// a Tiled property's value as a game writes it: a list, from Tiled 1.11, keeps each item as {type, value}, read as
+// a Tiled property's value as a game writes it: a list, from Tiled 1.12, keeps each item as {type, value}, read as
 // its value, and a list inside a class or another list is read the same way; an item not kept so, as a map written
 // by hand has, is taken as it is
 function objectLayersTiledValue(type, value)
