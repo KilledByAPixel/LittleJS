@@ -1438,10 +1438,12 @@ function bakeObjects3D(objects=engineObjects)
         seen.add(o);
         const color = o.drawOwner ? render3DPartColor(o) : o.color;
         const transparent = !!render3DSetting(o, 'transparent'), pixelated = !!render3DSetting(o, 'pixelated');
-        if (o.chunkMeshes)
+        // a voxel map and a model or prefab with parts are known by their fields, so baking needs neither plugin
+        const fields = /** @type {any} */ (o);
+        if (fields.chunkMeshes)
         {
             // a voxel map: its chunks at their centers, upright and unscaled, the uvs across the whole sheet
-            const map = /** @type {VoxelMap} */ (o), sheet = map.tileInfo.textureInfo;
+            const map = /** @type {VoxelMap} */ (fields), sheet = map.tileInfo.textureInfo;
             const whole = sheet && new TileInfo(vec2(), sheet.size, sheet, 0, 0);
             map.buildChunks();
             map.chunkCenters.forEach((center, i)=>
@@ -1453,7 +1455,7 @@ function bakeObjects3D(objects=engineObjects)
         }
         else if (o.mesh && !(o instanceof InstancedMesh3D))
             add(o.mesh, render3DObjectMatrix(o), color, o.tileInfo, transparent, pixelated);
-        for (const part of isArray(o.parts) ? o.parts : [])
+        for (const part of isArray(fields.parts) ? fields.parts : [])
             bake(part);
         for (const child of o.children)
             bake(child);
