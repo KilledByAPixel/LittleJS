@@ -65,12 +65,23 @@ smokeRun(async ()=>
         smokeNear(image.pixel(6, 9), [0, 255, 0, 255]), [image.pixel(6, 2), image.pixel(6, 9)]);
     check('no border of the sheet', [[0, 0], [11, 0], [0, 11], [11, 11]].every(([x, y])=>
         !smokeNear(image.pixel(x, y), [0, 0, 255, 255])), [image.pixel(0, 0), image.pixel(11, 11)]);
-    // filtering is the object's, as the 3D pass draws, not the texture's: this sheet is pixelated for 2D
-    const json = glbJSON(striped), sampler = json.samplers?.[json.textures[0].sampler];
-    check('a part not pixelated writes a smooth sampler', sampler?.magFilter === 9729, JSON.stringify(sampler));
-    const hard = glbJSON(await exportGLB({mesh: quad, tileInfo: tileAt(1), pixelated: true}));
-    check('a pixelated part writes a nearest sampler', hard.samplers?.[0]?.magFilter === 9728,
-        JSON.stringify(hard.samplers));
+    // filtering as the 3D pass samples: up close hard edged when the texture or the part is pixelated, far away
+    // through mipmaps unless the part is
+    const json = glbJSON(striped), filters = (json)=> json.samplers?.map((s)=> [s.magFilter, s.minFilter]);
+    check('a pixelated sheet writes hard edges up close, mipmaps far away',
+        JSON.stringify(filters(json)) === '[[9728,9986]]', JSON.stringify(filters(json)));
+    const smoothSheet = new TextureInfo(canvas, true, false, false);
+    const smooth = glbJSON(await exportGLB(quad, tile(1, 12, smoothSheet, 2)));
+    check('a smooth sheet writes a smooth sampler', JSON.stringify(filters(smooth)) === '[[9729,9987]]',
+        JSON.stringify(filters(smooth)));
+    const both = glbJSON(await exportGLB([{mesh: quad, tileInfo: tileAt(1)},
+        {mesh: quad, tileInfo: tileAt(1), pixelated: true}]));
+    check('a pixelated part writes nearest, its tile\'s image shared', JSON.stringify(filters(both)) ===
+        '[[9728,9986],[9728,9728]]' && both.images.length === 1, JSON.stringify(filters(both)) + both.images.length);
+    let empty;
+    try { empty = glbJSON(await exportGLB(quad, new TileInfo(vec2(), vec2(), sheet))); }
+    catch (e) { empty = {error: String(e)}; }
+    check('a tile of no size is left out', !empty.error && !empty.images, JSON.stringify(empty.error));
     check('a solid tile writes no alpha mode', json.materials[0].alphaMode === undefined, json.materials[0].alphaMode);
     await compare('uvs are not turned: drawn back as the original draws', tileAt(1));
 

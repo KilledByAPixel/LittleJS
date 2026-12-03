@@ -46,6 +46,16 @@ test('objects on two tiles make two parts, each with its tile', ()=>
     assert.equal(parts.find((p)=> p.tileInfo.pos.x === 16).mesh.points.length > 0, true);
 });
 
+test('a texture set as an object\'s tile bakes with it, in one part with its whole tile', ()=>
+{
+    const texture = sheet();
+    new EngineObject3D(vec3(), buildBox(), texture);
+    new EngineObject3D(vec3(3), buildBox()).tileInfo = texture;
+    const parts = bakeObjects3D();
+    assert.equal(parts.length, 1);
+    assert.ok(parts[0].tileInfo, 'the texture is kept');
+});
+
 test('a mirrored object keeps its faces outward', ()=>
 {
     const o = new EngineObject3D(vec3(5, 0, 0), buildBox(1));

@@ -87,6 +87,26 @@ test('a glTF sampler wraps each axis its own way, mirrored repeat included', asy
     }
 });
 
+test('a nearest sampler with mipmaps far away makes a pixelated texture, without them a pixelated part', async () =>
+{
+    // [magFilter, minFilter] to [the part's pixelated, its texture's]; mipmaps far away are the texture's own, as
+    // exportGLB writes a pixelated sheet, and only none at all makes the object pixelated, which turns them off
+    for (const [mag, min, part, texture] of [[9728, 9986, false, true], [9728, 9984, false, true],
+        [9728, 9728, true, true], [9728, undefined, true, true], [9729, 9987, false, false]])
+    {
+        const json = structuredClone(triangle);
+        json.scene = 1;
+        json.textures[0].sampler = 0;
+        json.samplers = [{magFilter: mag, minFilter: min}];
+        const {run} = loadEngine({atob, Response, Blob, gltfJSON: json, wrapGL,
+            createImageBitmap: async ()=> ({width: 8, height: 8})});
+        run('glContext = wrapGL(); glSetTextureData = ()=> {};');
+        const got = await run(`parseGLTF(gltfJSON).then(model=> { const p = model.parts[0];
+            const got = [p.pixelated, p.textureInfo.pixelated]; model.dispose(); return got.join(); })`);
+        assert.equal(got, [part, texture].join(), [mag, min].join());
+    }
+});
+
 test('the 3D pass samples a texture with its own wrap modes, and a true or false wrap does both axes', () =>
 {
     const gl = wrapGL();

@@ -55,8 +55,9 @@ class GLTFPart
         this.textureInfo = textureInfo;
         /** @property {boolean} - The material blends or is glass, so the part belongs in the transparent stage */
         this.transparent = transparent;
-        /** @property {boolean} - Its texture's sampler asks for nearest filtering, hard edged pixels, as pixel art
-         *  and voxel tools export; the object createObject makes draws it pixelated */
+        /** @property {boolean} - Its texture's sampler asks for nearest filtering and no mipmaps, hard edged pixels
+         *  near and far, as pixel art and voxel tools export; the object createObject makes draws it pixelated.
+         *  Nearest with mipmaps far away is the texture's own pixelated instead */
         this.pixelated = false;
         /** @property {number} - The node it came from, which an animation moves it with */
         this.node = 0;
@@ -1235,7 +1236,10 @@ function gltfPart(json, buffers, textures, copies, primitive, matrix, name)
     const part = new GLTFPart(name, mesh, rgb(gltfSRGB(factor[0]), gltfSRGB(factor[1]), gltfSRGB(factor[2]), alpha),
         textureRef ? opaqueMaterial && copies.get(textureRef.index) || textures[textureRef.index] : undefined,
         blend || transmission > 0);
-    part.pixelated = json.samplers?.[texture?.sampler]?.magFilter === 9728; // NEAREST
+    // hard edged with no mipmaps far away, as the 3D pass draws a pixelated object; nearest up close with mipmaps
+    // is the texture's own pixelated, which keeps them
+    const sampler = json.samplers?.[texture?.sampler];
+    part.pixelated = sampler?.magFilter === 9728 && !(sampler.minFilter >= 9984 && sampler.minFilter <= 9987);
     part.vertexSource = vertexSource;
     part.unlit = !!material.extensions?.KHR_materials_unlit;
 
@@ -1297,7 +1301,7 @@ function gltfSRGB(c)
  *  @param {Color} [color] - The color of a lone mesh
  *  @return {Promise<ArrayBuffer>} - The file's bytes
  *  @example
- *  const bytes = await exportGLB(buildTorus(2), tile(3), hsl(.6, .8, .5));
+ *  const bytes = await exportGLB(buildTorus(2), tile(10), hsl(.6, .8, .5));
  *  @memberof GLTF */
 async function exportGLB(parts, tileInfo, color)
 {
@@ -1322,45 +1326,52 @@ async function exportGLB(parts, tileInfo, color)
     };
 
     // a part's texture as a texture of the file: its tile cut from the sheet into a PNG of its own, so the uvs go
-    // out as they are, made once for each tile and way of filtering; undefined when there is no image to read, as
-    // headless, and whether it has see through pixels, which a solid material cuts as the 3D pass does
-    const textures = new Map;
+    // out as they are, an image for each tile and a texture for each tile and way of filtering; undefined when there
+    // is no image to read, as headless, and whether it has see through pixels, which a solid material cuts as the
+    // 3D pass does
+    const images = new Map, textures = new Map, samplers = new Map;
+    const once = (map, key, make)=> (map.has(key) || map.set(key, make()), map.get(key));
     const texture = async (part)=>
     {
         const source = part.tileInfo ?? part.textureInfo;
         const sheet = source instanceof TextureInfo ? source : source?.textureInfo, image = sheet?.image;
-        if (!image?.width || !image.height || !canvasAvailable())
+        const whole = source instanceof TextureInfo || render3DWholeTiles.has(source);
+        const [x, y, w, h] = !image ? [] : whole ? [0, 0, image.width, image.height] :
+            [source.pos.x, source.pos.y, source.size.x, source.size.y];
+        if (!(w > 0 && h > 0) || !canvasAvailable())
         {
             sheet && LOG('exportGLB: a texture with no image to read is left out');
             return;
         }
-        const whole = source instanceof TextureInfo || render3DWholeTiles.has(source);
-        const [x, y, w, h] = whole ? [0, 0, image.width, image.height] :
-            [source.pos.x, source.pos.y, source.size.x, source.size.y];
-        const pixelated = !!part.pixelated; // the object's, as the 3D pass filters, not the texture's
-        const key = [x, y, w, h, pixelated].join();
-        textures.has(sheet) || textures.set(sheet, new Map);
-        const made = textures.get(sheet);
-        if (!made.has(key))
-            made.set(key, (async ()=>
-            {
-                const context = createCanvasContext(w, h, true);
-                const canvas = /** @type {OffscreenCanvas|HTMLCanvasElement} */ (context.canvas); // either, by browser
-                context.drawImage(image, x, y, w, h, 0, 0, w, h);
-                const alpha = context.getImageData(0, 0, w, h).data;
-                let seeThrough = false;
-                for (let i = 3; i < alpha.length && !seeThrough; i += 4)
-                    seeThrough = alpha[i] < 255;
-                const blob = 'convertToBlob' in canvas ? await canvas.convertToBlob() :
-                    await new Promise((resolve)=> canvas.toBlob(resolve));
-                (json.images ||= []).push({bufferView: bufferView(new Uint8Array(await blob.arrayBuffer())),
-                    mimeType: 'image/png'});
-                const filter = pixelated ? 9728 : 9729; // NEAREST or LINEAR
-                (json.samplers ||= []).push({magFilter: filter, minFilter: filter, wrapS: 10497, wrapT: 10497});
-                (json.textures ||= []).push({source: json.images.length - 1, sampler: json.samplers.length - 1});
-                return {index: json.textures.length - 1, seeThrough};
-            })());
-        return made.get(key);
+        // filtered as the 3D pass samples it: hard edged up close when the part or its texture is pixelated, and
+        // through mipmaps far away unless the part is
+        const texturePixelated = sheet.pixelated ?? tilesPixelated;
+        const magFilter = part.pixelated || texturePixelated ? 9728 : 9729; // NEAREST or LINEAR
+        const minFilter = part.pixelated ? 9728 : texturePixelated ? 9986 : 9987; // or NEAREST or LINEAR_MIPMAP_LINEAR
+        const rect = [x, y, w, h].join();
+        const cut = once(once(images, sheet, ()=> new Map), rect, async ()=>
+        {
+            const context = createCanvasContext(w, h, true);
+            const canvas = /** @type {OffscreenCanvas|HTMLCanvasElement} */ (context.canvas); // either, by browser
+            context.drawImage(image, x, y, w, h, 0, 0, w, h);
+            const alpha = context.getImageData(0, 0, w, h).data;
+            let seeThrough = false;
+            for (let i = 3; i < alpha.length && !seeThrough; i += 4)
+                seeThrough = alpha[i] < 255;
+            const blob = 'convertToBlob' in canvas ? await canvas.convertToBlob() :
+                await new Promise((resolve)=> canvas.toBlob(resolve));
+            (json.images ||= []).push({bufferView: bufferView(new Uint8Array(await blob.arrayBuffer())),
+                mimeType: 'image/png'});
+            return {source: json.images.length - 1, seeThrough};
+        });
+        return once(once(textures, sheet, ()=> new Map), rect + ',' + magFilter + ',' + minFilter, async ()=>
+        {
+            const {source, seeThrough} = await cut;
+            const sampler = once(samplers, magFilter + ',' + minFilter, ()=>
+                (json.samplers ||= []).push({magFilter, minFilter, wrapS: 10497, wrapT: 10497}) - 1);
+            (json.textures ||= []).push({source, sampler});
+            return {index: json.textures.length - 1, seeThrough};
+        });
     };
 
     for (const part of list)
@@ -1473,10 +1484,13 @@ function bakeObjects3D(objects=engineObjects)
     {
         ASSERT(!mesh.vertexData, RENDER3D_VERTEX_DATA_MESH + 'bakeObjects3D');
         if (mesh.vertexData) return;
-        const texture = tileInfo?.textureInfo;
+        // a texture set as the tile, or a whole one's tile, covers all of the texture at any size
+        const whole = tileInfo instanceof TextureInfo || render3DWholeTiles.has(tileInfo);
+        const texture = tileInfo instanceof TextureInfo ? tileInfo : tileInfo?.textureInfo;
         texture && !textures.has(texture) && textures.set(texture, textures.size);
-        const key = [texture ? textures.get(texture) : -1, texture ? tileInfo.pos.x + ',' + tileInfo.pos.y + ',' +
-            tileInfo.size.x + ',' + tileInfo.size.y : '', transparent, texture && pixelated, mesh.doubleSided].join();
+        const key = [texture ? textures.get(texture) : -1, !texture ? '' : whole ? 'whole' : tileInfo.pos.x + ',' +
+            tileInfo.pos.y + ',' + tileInfo.size.x + ',' + tileInfo.size.y, transparent, texture && pixelated,
+            mesh.doubleSided].join();
         let part = groups.get(key);
         part || groups.set(key, part = {mesh: new Mesh, tileInfo: texture && tileInfo, transparent, pixelated});
         part.mesh.combine(mesh, matrix, color.copy());
