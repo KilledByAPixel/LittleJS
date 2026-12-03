@@ -35,7 +35,7 @@ const engineName = 'LittleJS';
  *  @type {string}
  *  @default
  *  @memberof Engine */
-const engineVersion = '1.31.3';
+const engineVersion = '1.31.4';
 
 /** Frames per second to update
  *  @type {number}
@@ -42769,6 +42769,8 @@ async function exportGLB(parts, tileInfo, color)
     {
         const mesh = part?.mesh;
         false&&ASSERT(mesh instanceof Mesh, 'exportGLB takes a Mesh or parts with a mesh');
+        if (!(mesh instanceof Mesh))
+            continue; // left out in a release build, as an empty part is
         false&&ASSERT(!mesh.vertexData, RENDER3D_VERTEX_DATA_MESH + 'exportGLB');
         const m = mesh.indices ? mesh : new Mesh().combine(mesh).toIndexed(), count = m.points.length;
         if (!m.indices.length)
