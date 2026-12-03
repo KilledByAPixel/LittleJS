@@ -5,6 +5,9 @@ What changed in each release, newest first. Releases before 1.20.0 are on the
 
 ## Unreleased
 
+### Fixes
+- `exportGLB` leaves out a part with no mesh in a release build, where it threw; a debug build asserts as before
+
 ## 1.31.3 - 2026-12-03
 
 ### New Changes

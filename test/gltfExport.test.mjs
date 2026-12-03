@@ -147,6 +147,14 @@ test('a release build writes an empty scene for nothing', async ()=>
     assert.equal((await parseGLTF(bytes)).parts.length, 0);
 });
 
+test('a release build leaves out a part with no mesh and writes the rest', async ()=>
+{
+    const { run } = loadEngine({ TextEncoder, TextDecoder, DataView, ArrayBuffer, Uint16Array, Uint32Array,
+        Float32Array, Uint8Array }, '', 'littlejs.release.js');
+    const bytes = await run('exportGLB([undefined, {}, {mesh: buildBox()}])');
+    assert.equal(glbJSON(bytes).meshes.length, 1);
+});
+
 test('saveGLB downloads the bytes exportGLB makes, named as a .glb', async ()=>
 {
     const saved = [];
