@@ -2076,6 +2076,8 @@ await exportGLB(mesh, tileInfo, color)   // the file's bytes, an ArrayBuffer: po
                                          // or exportGLB(parts), a list of GLTFExportPart {mesh, tileInfo, color,
                                          // transparent, pixelated}, a mesh, node and material each, model.parts too;
                                          // a part with no triangles is left out, the meshes given are not changed
+await saveGLB(parts, filename)           // the same as a download, .glb added to the name; tileInfo and color
+                                         // follow for a lone mesh
 
 // Particles - the 3D twin of ParticleEmitter, camera facing billboards sorted with everything transparent
 new ParticleEmitter3D(pos3D, emitSize, emitTime, emitRate, emitConeAngle, tileInfo,

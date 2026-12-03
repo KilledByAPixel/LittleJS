@@ -207,6 +207,7 @@ export
     parseGLTF,
     loadGLTF,
     exportGLB,
+    saveGLB,
     debugBox3D,
     debugSphere3D,
     debugLine3D,

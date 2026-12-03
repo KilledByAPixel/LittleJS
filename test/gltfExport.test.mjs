@@ -146,3 +146,22 @@ test('a release build writes an empty scene for nothing', async ()=>
     assert.equal(json.accessors, undefined);
     assert.equal((await parseGLTF(bytes)).parts.length, 0);
 });
+
+test('saveGLB downloads the bytes exportGLB makes, named as a .glb', async ()=>
+{
+    const saved = [];
+    const { run } = loadEngine({ TextEncoder, TextDecoder, DataView, ArrayBuffer, Uint16Array, Uint32Array, Float32Array,
+        Uint8Array, Blob, URL: { createObjectURL: (blob)=> (saved.push({blob}), 'blob:test') } });
+    run('saveDataURL = (url, name)=> { savedForTest(url, name); }');
+    run('globalThis').savedForTest = (url, name)=> Object.assign(saved.at(-1), {url, name});
+    await run(`saveGLB(buildBox(), 'ship')`);
+    await run(`saveGLB(buildBox(), 'ship.v2')`);
+    await run(`saveGLB(buildBox(), 'ship.GLB')`);
+    await run(`saveGLB(buildBox(), 'myglb')`);
+    await run(`saveGLB(buildBox())`);
+    assert.deepEqual(saved.map((s)=> s.name), ['ship.glb', 'ship.v2.glb', 'ship.GLB', 'myglb.glb', 'model.glb']);
+    assert.equal(saved[0].url, 'blob:test');
+    const bytes = await run('exportGLB(buildBox())');
+    assert.equal(saved[0].blob.size, bytes.byteLength);
+    assert.equal(saved[0].blob.type, 'model/gltf-binary');
+});

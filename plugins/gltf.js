@@ -1386,6 +1386,23 @@ async function exportGLB(parts, tileInfo, color)
     return bytes.buffer;
 }
 
+/** Save meshes as a glTF binary file (.glb), a download, as exportGLB writes them
+ *  @param {Mesh|GLTFExportPart|GLTFPart|Array<GLTFExportPart|GLTFPart>} parts - A mesh, or the parts to write
+ *  @param {string} [filename] - The file's name, .glb added when it has no such ending
+ *  @param {TileInfo|TextureInfo} [tileInfo] - The texture of a lone mesh
+ *  @param {Color} [color] - The color of a lone mesh
+ *  @return {Promise<void>} - Done once the download is handed to the browser
+ *  @example
+ *  saveGLB(bakeObjects3D(), 'level');
+ *  @memberof GLTF */
+async function saveGLB(parts, filename='model', tileInfo, color)
+{
+    const bytes = await exportGLB(parts, tileInfo, color);
+    /\.glb$/i.test(filename) || (filename += '.glb');
+    // freed once the download has it, as saveText does
+    saveDataURL(URL.createObjectURL(new Blob([bytes], {type: 'model/gltf-binary'})), filename, 1e3);
+}
+
 // an sRGB color channel as glTF keeps it, linear, the inverse of gltfSRGB, held to 0 to 1
 function gltfLinear(c)
 { return c <= 0 ? 0 : c >= 1 ? 1 : c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }
