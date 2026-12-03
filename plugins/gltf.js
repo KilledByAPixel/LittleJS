@@ -1336,7 +1336,7 @@ async function exportGLB(parts, tileInfo, color)
         const source = part.tileInfo ?? part.textureInfo;
         const sheet = source instanceof TextureInfo ? source : source?.textureInfo, image = sheet?.image;
         const whole = source instanceof TextureInfo || render3DWholeTiles.has(source);
-        const [x, y, w, h] = !image ? [] : whole ? [0, 0, image.width, image.height] :
+        const [x, y, w, h] = !image?.width || !image.height ? [] : whole ? [0, 0, image.width, image.height] :
             [source.pos.x, source.pos.y, source.size.x, source.size.y];
         if (!(w > 0 && h > 0) || !canvasAvailable())
         {

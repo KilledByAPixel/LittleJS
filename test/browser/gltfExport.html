@@ -82,6 +82,8 @@ smokeRun(async ()=>
     try { empty = glbJSON(await exportGLB(quad, new TileInfo(vec2(), vec2(), sheet))); }
     catch (e) { empty = {error: String(e)}; }
     check('a tile of no size is left out', !empty.error && !empty.images, JSON.stringify(empty.error));
+    const unloaded = glbJSON(await exportGLB(quad, new TileInfo(vec2(2), vec2(12), new TextureInfo(new Image, false))));
+    check('a tile of an image not loaded yet is left out', !unloaded.images, unloaded.images?.length);
     check('a solid tile writes no alpha mode', json.materials[0].alphaMode === undefined, json.materials[0].alphaMode);
     await compare('uvs are not turned: drawn back as the original draws', tileAt(1));
 
