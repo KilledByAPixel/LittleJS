@@ -208,6 +208,7 @@ export
     loadGLTF,
     exportGLB,
     saveGLB,
+    bakeObjects3D,
     debugBox3D,
     debugSphere3D,
     debugLine3D,

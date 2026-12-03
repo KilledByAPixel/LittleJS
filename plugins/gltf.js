@@ -1403,6 +1403,66 @@ async function saveGLB(parts, filename='model', tileInfo, color)
     saveDataURL(URL.createObjectURL(new Blob([bytes], {type: 'model/gltf-binary'})), filename, 1e3);
 }
 
+/** Bake 3D objects into the parts exportGLB writes: every mesh where it is in the world, its tint in its vertex
+ *  colors, one part for each tile and way of drawing (transparent, pixelated, double sided)
+ *  - Takes each object's 3D children too, the parts of a glTF model in its pose and of a prefab, and a voxel map's
+ *    blocks; each object once however it is reached
+ *  - Leaves out destroyed objects, objects with no mesh, and an InstancedMesh3D, whose copies it does not bake
+ *  @param {Array<EngineObject>} [objects] - The objects, every object by default
+ *  @return {Array<GLTFExportPart>}
+ *  @example
+ *  saveGLB(bakeObjects3D(), 'level'); // the whole scene as one model
+ *  @memberof GLTF */
+function bakeObjects3D(objects=engineObjects)
+{
+    const seen = new Set, groups = new Map, textures = new Map;
+
+    // a mesh into the part for its tile and way of drawing
+    const add = (mesh, matrix, color, tileInfo, transparent, pixelated)=>
+    {
+        ASSERT(!mesh.vertexData, RENDER3D_VERTEX_DATA_MESH + 'bakeObjects3D');
+        if (mesh.vertexData) return;
+        const texture = tileInfo?.textureInfo;
+        texture && !textures.has(texture) && textures.set(texture, textures.size);
+        const key = [texture ? textures.get(texture) : -1, texture ? tileInfo.pos.x + ',' + tileInfo.pos.y + ',' +
+            tileInfo.size.x + ',' + tileInfo.size.y : '', transparent, texture && pixelated, mesh.doubleSided].join();
+        let part = groups.get(key);
+        part || groups.set(key, part = {mesh: new Mesh, tileInfo: texture && tileInfo, transparent, pixelated});
+        part.mesh.combine(mesh, matrix, color.copy());
+    };
+
+    // an object, its parts and its children, each once
+    const bake = (o)=>
+    {
+        if (!(o instanceof EngineObject3D) || o.destroyed || seen.has(o)) return;
+        seen.add(o);
+        const color = o.drawOwner ? render3DPartColor(o) : o.color;
+        const transparent = !!render3DSetting(o, 'transparent'), pixelated = !!render3DSetting(o, 'pixelated');
+        if (o.chunkMeshes)
+        {
+            // a voxel map: its chunks at their centers, upright and unscaled, the uvs across the whole sheet
+            const map = /** @type {VoxelMap} */ (o), sheet = map.tileInfo.textureInfo;
+            const whole = sheet && new TileInfo(vec2(), sheet.size, sheet, 0, 0);
+            map.buildChunks();
+            map.chunkCenters.forEach((center, i)=>
+            {
+                const at = map.pos3D.add(center), solid = map.chunkMeshes[i], glass = map.chunkTransparentMeshes[i];
+                solid && add(solid, at, color, whole, transparent, pixelated);
+                glass && add(glass, at, color, whole, true, pixelated);
+            });
+        }
+        else if (o.mesh && !(o instanceof InstancedMesh3D))
+            add(o.mesh, render3DObjectMatrix(o), color, o.tileInfo, transparent, pixelated);
+        for (const part of isArray(o.parts) ? o.parts : [])
+            bake(part);
+        for (const child of o.children)
+            bake(child);
+    };
+    for (const o of objects)
+        bake(o);
+    return [...groups.values()];
+}
+
 // an sRGB color channel as glTF keeps it, linear, the inverse of gltfSRGB, held to 0 to 1
 function gltfLinear(c)
 { return c <= 0 ? 0 : c >= 1 ? 1 : c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }

@@ -2078,6 +2078,10 @@ await exportGLB(mesh, tileInfo, color)   // the file's bytes, an ArrayBuffer: po
                                          // a part with no triangles is left out, the meshes given are not changed
 await saveGLB(parts, filename)           // the same as a download, .glb added to the name; tileInfo and color
                                          // follow for a lone mesh
+bakeObjects3D(objects=engineObjects)     // 3D objects as parts for exportGLB: each mesh where it is in the world,
+                                         // its tint in its vertex colors, one part per tile and way of drawing;
+                                         // children, a glTF model's posed parts, a prefab's and a VoxelMap's blocks
+                                         // too, each once; an InstancedMesh3D is left out
 
 // Particles - the 3D twin of ParticleEmitter, camera facing billboards sorted with everything transparent
 new ParticleEmitter3D(pos3D, emitSize, emitTime, emitRate, emitConeAngle, tileInfo,
