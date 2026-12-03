@@ -35,7 +35,7 @@ const engineName = 'LittleJS';
  *  @type {string}
  *  @default
  *  @memberof Engine */
-const engineVersion = '1.31.2';
+const engineVersion = '1.31.3';
 
 /** Frames per second to update
  *  @type {number}
@@ -41446,8 +41446,9 @@ class GLTFPart
         this.textureInfo = textureInfo;
         /** @property {boolean} - The material blends or is glass, so the part belongs in the transparent stage */
         this.transparent = transparent;
-        /** @property {boolean} - Its texture's sampler asks for nearest filtering, hard edged pixels, as pixel art
-         *  and voxel tools export; the object createObject makes draws it pixelated */
+        /** @property {boolean} - Its texture's sampler asks for nearest filtering and no mipmaps, hard edged pixels
+         *  near and far, as pixel art and voxel tools export; the object createObject makes draws it pixelated.
+         *  Nearest with mipmaps far away is the texture's own pixelated instead */
         this.pixelated = false;
         /** @property {number} - The node it came from, which an animation moves it with */
         this.node = 0;
@@ -42626,7 +42627,10 @@ function gltfPart(json, buffers, textures, copies, primitive, matrix, name)
     const part = new GLTFPart(name, mesh, rgb(gltfSRGB(factor[0]), gltfSRGB(factor[1]), gltfSRGB(factor[2]), alpha),
         textureRef ? opaqueMaterial && copies.get(textureRef.index) || textures[textureRef.index] : undefined,
         blend || transmission > 0);
-    part.pixelated = json.samplers?.[texture?.sampler]?.magFilter === 9728; // NEAREST
+    // hard edged with no mipmaps far away, as the 3D pass draws a pixelated object; nearest up close with mipmaps
+    // is the texture's own pixelated, which keeps them
+    const sampler = json.samplers?.[texture?.sampler];
+    part.pixelated = sampler?.magFilter === 9728 && !(sampler.minFilter >= 9984 && sampler.minFilter <= 9987);
     part.vertexSource = vertexSource;
     part.unlit = !!material.extensions?.KHR_materials_unlit;
 
@@ -42664,6 +42668,263 @@ function gltfWhiteTexture()
 // brought across at load or a mid gray material would come out nearly black; 0 and 1 stay exact
 function gltfSRGB(c)
 { return c <= .0031308 ? c * 12.92 : c >= 1 ? c : 1.055 * c ** (1 / 2.4) - .055; }
+
+///////////////////////////////////////////////////////////////////////////////
+// glTF export
+
+/** A piece of what exportGLB writes: a mesh with its material, one mesh and node of the file each
+ *  - A GLTFPart of a loaded model is one too, its textureInfo read when it has no tileInfo
+ *  @typedef {Object} GLTFExportPart
+ *  @property {Mesh} mesh - The geometry, as a strip or indexed, left as it is
+ *  @property {TileInfo|TextureInfo} [tileInfo] - Its texture, the mesh's uvs across the tile, as an object draws it
+ *  @property {TextureInfo} [textureInfo] - A GLTFPart's texture, its uvs across the whole image
+ *  @property {Color} [color] - The material's color, multiplies the vertex colors
+ *  @property {boolean} [transparent] - Blended, as the transparent stage draws it; a color with alpha under 1 is too
+ *  @property {boolean} [pixelated] - Hard edged texture pixels
+ *  @memberof GLTF */
+
+/** Write meshes as a glTF binary file (.glb), which Blender, other engines and parseGLTF read
+ *  - Points, normals, uvs and vertex colors, each part a mesh, node and material of its own; a part with no
+ *    triangles is left out
+ *  - A strip mesh is written through an indexed copy, so the meshes given are never changed
+ *  @param {Mesh|GLTFExportPart|GLTFPart|Array<GLTFExportPart|GLTFPart>} parts - A mesh, or the parts to write
+ *  @param {TileInfo|TextureInfo} [tileInfo] - The texture of a lone mesh
+ *  @param {Color} [color] - The color of a lone mesh
+ *  @return {Promise<ArrayBuffer>} - The file's bytes
+ *  @example
+ *  const bytes = await exportGLB(buildTorus(2), tile(10), hsl(.6, .8, .5));
+ *  @memberof GLTF */
+async function exportGLB(parts, tileInfo, color)
+{
+    const list = parts instanceof Mesh ? [{mesh: parts, tileInfo, color}] : isArray(parts) ? parts : [parts];
+    const json = /** @type {any} */ ({asset: {version: '2.0', generator: 'LittleJS ' + engineVersion}, scene: 0,
+        scenes: [{nodes: []}]});
+    const views = [];
+    let byteLength = 0;
+
+    // a typed array as a buffer view, 4 byte aligned, and an accessor over it
+    const bufferView = (data, target)=>
+    {
+        (json.bufferViews ||= []).push({buffer: 0, byteOffset: byteLength, byteLength: data.byteLength, target});
+        views.push({offset: byteLength, data});
+        byteLength = ceil((byteLength + data.byteLength) / 4) * 4;
+        return json.bufferViews.length - 1;
+    };
+    const accessor = (data, type, componentType, count, target, extra)=>
+    {
+        (json.accessors ||= []).push({bufferView: bufferView(data, target), componentType, count, type, ...extra});
+        return json.accessors.length - 1;
+    };
+
+    // a part's texture as a texture of the file: its tile cut from the sheet into a PNG of its own, so the uvs go
+    // out as they are, an image for each tile and a texture for each tile and way of filtering; undefined when there
+    // is no image to read, as headless, and whether it has see through pixels, which a solid material cuts as the
+    // 3D pass does
+    const images = new Map, textures = new Map, samplers = new Map;
+    const once = (map, key, make)=> (map.has(key) || map.set(key, make()), map.get(key));
+    const texture = async (part)=>
+    {
+        const source = part.tileInfo ?? part.textureInfo;
+        const sheet = source instanceof TextureInfo ? source : source?.textureInfo, image = sheet?.image;
+        const whole = source instanceof TextureInfo || render3DWholeTiles.has(source);
+        const [x, y, w, h] = !image?.width || !image.height ? [] : whole ? [0, 0, image.width, image.height] :
+            [source.pos.x, source.pos.y, source.size.x, source.size.y];
+        if (!(w > 0 && h > 0) || !canvasAvailable())
+        {
+            sheet && false&&LOG('exportGLB: a texture with no image to read is left out');
+            return;
+        }
+        // filtered as the 3D pass samples it: hard edged up close when the part or its texture is pixelated, and
+        // through mipmaps far away unless the part is
+        const texturePixelated = sheet.pixelated ?? tilesPixelated;
+        const magFilter = part.pixelated || texturePixelated ? 9728 : 9729; // NEAREST or LINEAR
+        const minFilter = part.pixelated ? 9728 : texturePixelated ? 9986 : 9987; // or NEAREST or LINEAR_MIPMAP_LINEAR
+        const rect = [x, y, w, h].join();
+        const cut = once(once(images, sheet, ()=> new Map), rect, async ()=>
+        {
+            const context = createCanvasContext(w, h, true);
+            const canvas = /** @type {OffscreenCanvas|HTMLCanvasElement} */ (context.canvas); // either, by browser
+            context.drawImage(image, x, y, w, h, 0, 0, w, h);
+            const alpha = context.getImageData(0, 0, w, h).data;
+            let seeThrough = false;
+            for (let i = 3; i < alpha.length && !seeThrough; i += 4)
+                seeThrough = alpha[i] < 255;
+            const blob = 'convertToBlob' in canvas ? await canvas.convertToBlob() :
+                await new Promise((resolve)=> canvas.toBlob(resolve));
+            (json.images ||= []).push({bufferView: bufferView(new Uint8Array(await blob.arrayBuffer())),
+                mimeType: 'image/png'});
+            return {source: json.images.length - 1, seeThrough};
+        });
+        return once(once(textures, sheet, ()=> new Map), rect + ',' + magFilter + ',' + minFilter, async ()=>
+        {
+            const {source, seeThrough} = await cut;
+            const sampler = once(samplers, magFilter + ',' + minFilter, ()=>
+                (json.samplers ||= []).push({magFilter, minFilter, wrapS: 10497, wrapT: 10497}) - 1);
+            (json.textures ||= []).push({source, sampler});
+            return {index: json.textures.length - 1, seeThrough};
+        });
+    };
+
+    for (const part of list)
+    {
+        const mesh = part?.mesh;
+        false&&ASSERT(mesh instanceof Mesh, 'exportGLB takes a Mesh or parts with a mesh');
+        false&&ASSERT(!mesh.vertexData, RENDER3D_VERTEX_DATA_MESH + 'exportGLB');
+        const m = mesh.indices ? mesh : new Mesh().combine(mesh).toIndexed(), count = m.points.length;
+        if (!m.indices.length)
+            continue; // glTF has no empty geometry, and the rest of a scene still goes out
+        const positions = new Float32Array(count * 3), normals = new Float32Array(count * 3);
+        const uvs = new Float32Array(count * 2), colors = new Float32Array(count * 4);
+        const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+        for (let i = 0; i < count; ++i)
+        {
+            const p = m.points[i], n = m.normals[i] || RENDER3D_DEFAULT_NORMAL;
+            const uv = m.uvs[i] || RENDER3D_DEFAULT_UV, c = m.colors[i] || WHITE;
+            positions.set([p.x, p.y, p.z], i * 3);
+            normals.set([n.x, n.y, n.z], i * 3);
+            uvs.set([uv.x, uv.y], i * 2);
+            colors.set([gltfLinear(c.r), gltfLinear(c.g), gltfLinear(c.b), clamp(c.a)], i * 4);
+            [p.x, p.y, p.z].forEach((v, k)=> { low[k] = min(low[k], v); high[k] = max(high[k], v); });
+        }
+        // 16 bit indices while every index is under 65535, which the format keeps for restarting a strip
+        const indices = count > 65535 ? new Uint32Array(m.indices) : new Uint16Array(m.indices);
+        const attributes = {
+            POSITION: accessor(positions, 'VEC3', 5126, count, 34962, {min: low, max: high}),
+            NORMAL: accessor(normals, 'VEC3', 5126, count, 34962),
+            TEXCOORD_0: accessor(uvs, 'VEC2', 5126, count, 34962),
+            COLOR_0: accessor(colors, 'VEC4', 5126, count, 34962),
+        };
+        const index = accessor(indices, 'SCALAR', count > 65535 ? 5125 : 5123, indices.length, 34963);
+
+        const tint = part.color || WHITE, material = /** @type {any} */ ({pbrMetallicRoughness:
+            {baseColorFactor: [gltfLinear(tint.r), gltfLinear(tint.g), gltfLinear(tint.b), clamp(tint.a)],
+            metallicFactor: 0}});
+        const image = await texture(part);
+        if (image)
+            material.pbrMetallicRoughness.baseColorTexture = {index: image.index};
+        if (part.transparent || tint.a < 1)
+            material.alphaMode = 'BLEND';
+        else if (image?.seeThrough)
+            material.alphaMode = 'MASK'; // cut at half, as the 3D pass draws a solid texture
+        if (mesh.doubleSided)
+            material.doubleSided = true;
+        (json.materials ||= []).push(material);
+        (json.meshes ||= []).push({primitives: [{attributes, indices: index, material: json.materials.length - 1}]});
+        (json.nodes ||= []).push({mesh: json.meshes.length - 1});
+        json.scenes[0].nodes.push(json.nodes.length - 1);
+    }
+    false&&ASSERT(json.meshes, 'exportGLB: nothing to write, every mesh is empty');
+    if (byteLength)
+        json.buffers = [{byteLength}];
+
+    // the container: a header, the JSON padded with spaces and the binary with zeros, each to 4 bytes
+    const text = new TextEncoder().encode(JSON.stringify(json));
+    const textLength = ceil(text.length / 4) * 4, binLength = byteLength && byteLength + 8;
+    const bytes = new Uint8Array(20 + textLength + binLength), view = new DataView(bytes.buffer);
+    view.setUint32(0, 0x46546C67, true); // glTF
+    view.setUint32(4, 2, true);
+    view.setUint32(8, bytes.length, true);
+    view.setUint32(12, textLength, true);
+    view.setUint32(16, 0x4E4F534A, true); // JSON
+    bytes.fill(0x20, 20, 20 + textLength);
+    bytes.set(text, 20);
+    if (byteLength)
+    {
+        const start = 20 + textLength;
+        view.setUint32(start, byteLength, true);
+        view.setUint32(start + 4, 0x004E4942, true); // BIN
+        for (const {offset, data} of views)
+            bytes.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), start + 8 + offset);
+    }
+    return bytes.buffer;
+}
+
+/** Save meshes as a glTF binary file (.glb), a download, as exportGLB writes them
+ *  @param {Mesh|GLTFExportPart|GLTFPart|Array<GLTFExportPart|GLTFPart>} parts - A mesh, or the parts to write
+ *  @param {string} [filename] - The file's name, .glb added when it has no such ending
+ *  @param {TileInfo|TextureInfo} [tileInfo] - The texture of a lone mesh
+ *  @param {Color} [color] - The color of a lone mesh
+ *  @return {Promise<void>} - Done once the download is handed to the browser
+ *  @example
+ *  saveGLB(bakeObjects3D(), 'level');
+ *  @memberof GLTF */
+async function saveGLB(parts, filename='model', tileInfo, color)
+{
+    const bytes = await exportGLB(parts, tileInfo, color);
+    /\.glb$/i.test(filename) || (filename += '.glb');
+    // freed once the download has it, as saveText does
+    saveDataURL(URL.createObjectURL(new Blob([bytes], {type: 'model/gltf-binary'})), filename, 1e3);
+}
+
+/** Bake 3D objects into the parts exportGLB writes: every mesh where it is in the world, its tint in its vertex
+ *  colors, one part for each tile and way of drawing (transparent, pixelated, double sided)
+ *  - Takes each object's 3D children too, the parts of a glTF model in its pose and of a prefab, and a voxel map's
+ *    blocks; each object once however it is reached
+ *  - Leaves out destroyed objects, objects with no mesh, and an InstancedMesh3D, whose copies it does not bake
+ *  @param {Array<EngineObject>} [objects] - The objects, every object by default
+ *  @return {Array<GLTFExportPart>}
+ *  @example
+ *  saveGLB(bakeObjects3D(), 'level'); // the whole scene as one model
+ *  @memberof GLTF */
+function bakeObjects3D(objects=engineObjects)
+{
+    const seen = new Set, groups = new Map, textures = new Map;
+
+    // a mesh into the part for its tile and way of drawing
+    const add = (mesh, matrix, color, tileInfo, transparent, pixelated)=>
+    {
+        false&&ASSERT(!mesh.vertexData, RENDER3D_VERTEX_DATA_MESH + 'bakeObjects3D');
+        if (mesh.vertexData) return;
+        // a texture set as the tile, or a whole one's tile, covers all of the texture at any size
+        const whole = tileInfo instanceof TextureInfo || render3DWholeTiles.has(tileInfo);
+        const texture = tileInfo instanceof TextureInfo ? tileInfo : tileInfo?.textureInfo;
+        texture && !textures.has(texture) && textures.set(texture, textures.size);
+        const key = [texture ? textures.get(texture) : -1, !texture ? '' : whole ? 'whole' : tileInfo.pos.x + ',' +
+            tileInfo.pos.y + ',' + tileInfo.size.x + ',' + tileInfo.size.y, transparent, texture && pixelated,
+            mesh.doubleSided].join();
+        let part = groups.get(key);
+        part || groups.set(key, part = {mesh: new Mesh, tileInfo: texture && tileInfo, transparent, pixelated});
+        part.mesh.combine(mesh, matrix, color.copy());
+    };
+
+    // an object, its parts and its children, each once
+    const bake = (o)=>
+    {
+        if (!(o instanceof EngineObject3D) || o.destroyed || seen.has(o)) return;
+        seen.add(o);
+        const color = o.drawOwner ? render3DPartColor(o) : o.color;
+        const transparent = !!render3DSetting(o, 'transparent'), pixelated = !!render3DSetting(o, 'pixelated');
+        // a voxel map and a model or prefab with parts are known by their fields, so baking needs neither plugin
+        const fields = /** @type {any} */ (o);
+        if (fields.chunkMeshes)
+        {
+            // a voxel map: its chunks at their centers, upright and unscaled, the uvs across the whole sheet
+            const map = /** @type {VoxelMap} */ (fields), sheet = map.tileInfo.textureInfo;
+            const whole = sheet && new TileInfo(vec2(), sheet.size, sheet, 0, 0);
+            map.buildChunks();
+            map.chunkCenters.forEach((center, i)=>
+            {
+                const at = map.pos3D.add(center), solid = map.chunkMeshes[i], glass = map.chunkTransparentMeshes[i];
+                solid && add(solid, at, color, whole, transparent, pixelated);
+                glass && add(glass, at, color, whole, true, pixelated);
+            });
+        }
+        // a MeshCollider, known by its triangles, draws nothing: the object that shows its mesh is baked instead
+        else if (o.mesh && !(o instanceof InstancedMesh3D) && !(fields.triangles instanceof Float64Array))
+            add(o.mesh, render3DObjectMatrix(o), color, o.tileInfo, transparent, pixelated);
+        for (const part of isArray(fields.parts) ? fields.parts : [])
+            bake(part);
+        for (const child of o.children)
+            bake(child);
+    };
+    for (const o of objects)
+        bake(o);
+    return [...groups.values()];
+}
+
+// an sRGB color channel as glTF keeps it, linear, the inverse of gltfSRGB, held to 0 to 1
+function gltfLinear(c)
+{ return c <= 0 ? 0 : c >= 1 ? 1 : c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }
 
 /**
  * LittleJS Three.js Plugin

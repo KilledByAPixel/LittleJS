@@ -5,8 +5,13 @@ What changed in each release, newest first. Releases before 1.20.0 are on the
 
 ## Unreleased
 
+## 1.31.3 - 2026-12-03
+
 ### New Changes
 - glTF export: `saveGLB(mesh, filename, tileInfo, color)` saves a mesh as a `.glb` file that Blender, other engines and `loadGLTF` open, with its normals, uvs, vertex colors and tile, and `exportGLB` gives the bytes; `bakeObjects3D()` makes a scene one model, each object's mesh where it is with its tint, children, glTF models, prefabs and voxel maps too
+
+### Fixes
+- A glTF texture that is hard edged up close and mipmapped far away loads as a pixelated texture and keeps its mipmaps, where the object was made pixelated and drew it hard edged at every distance; one with no mipmaps loads as before
 
 ## 1.31.2 - 2026-11-29
 

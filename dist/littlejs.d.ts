@@ -397,6 +397,36 @@ declare module "littlejsengine" {
         shape?: '' | 'dot' | 'soft' | 'glow' | 'smoke' | 'spark' | 'square' | 'triangle' | 'ring' | 'star' | 'plus';
     };
     /**
+     * A piece of what exportGLB writes: a mesh with its material, one mesh and node of the file each
+     * - A GLTFPart of a loaded model is one too, its textureInfo read when it has no tileInfo
+     */
+    export type GLTFExportPart = {
+        /**
+         * - The geometry, as a strip or indexed, left as it is
+         */
+        mesh: Mesh;
+        /**
+         * - Its texture, the mesh's uvs across the tile, as an object draws it
+         */
+        tileInfo?: TileInfo | TextureInfo;
+        /**
+         * - A GLTFPart's texture, its uvs across the whole image
+         */
+        textureInfo?: TextureInfo;
+        /**
+         * - The material's color, multiplies the vertex colors
+         */
+        color?: Color;
+        /**
+         * - Blended, as the transparent stage draws it; a color with alpha under 1 is too
+         */
+        transparent?: boolean;
+        /**
+         * - Hard edged texture pixels
+         */
+        pixelated?: boolean;
+    };
+    /**
      * Options for a tweak
      */
     export type TweakOptions = {
@@ -13237,8 +13267,9 @@ declare module "littlejsengine" {
         textureInfo: TextureInfo | undefined;
         /** @property {boolean} - The material blends or is glass, so the part belongs in the transparent stage */
         transparent: boolean;
-        /** @property {boolean} - Its texture's sampler asks for nearest filtering, hard edged pixels, as pixel art
-         *  and voxel tools export; the object createObject makes draws it pixelated */
+        /** @property {boolean} - Its texture's sampler asks for nearest filtering and no mipmaps, hard edged pixels
+         *  near and far, as pixel art and voxel tools export; the object createObject makes draws it pixelated.
+         *  Nearest with mipmaps far away is the texture's own pixelated instead */
         pixelated: boolean;
         /** @property {number} - The node it came from, which an animation moves it with */
         node: number;
@@ -13430,6 +13461,49 @@ declare module "littlejsengine" {
      *  @return {Promise<GLTFModel>}
      *  @memberof GLTF */
     export function loadGLTF(url: string): Promise<GLTFModel>;
+    /** A piece of what exportGLB writes: a mesh with its material, one mesh and node of the file each
+     *  - A GLTFPart of a loaded model is one too, its textureInfo read when it has no tileInfo
+     *  @typedef {Object} GLTFExportPart
+     *  @property {Mesh} mesh - The geometry, as a strip or indexed, left as it is
+     *  @property {TileInfo|TextureInfo} [tileInfo] - Its texture, the mesh's uvs across the tile, as an object draws it
+     *  @property {TextureInfo} [textureInfo] - A GLTFPart's texture, its uvs across the whole image
+     *  @property {Color} [color] - The material's color, multiplies the vertex colors
+     *  @property {boolean} [transparent] - Blended, as the transparent stage draws it; a color with alpha under 1 is too
+     *  @property {boolean} [pixelated] - Hard edged texture pixels
+     *  @memberof GLTF */
+    /** Write meshes as a glTF binary file (.glb), which Blender, other engines and parseGLTF read
+     *  - Points, normals, uvs and vertex colors, each part a mesh, node and material of its own; a part with no
+     *    triangles is left out
+     *  - A strip mesh is written through an indexed copy, so the meshes given are never changed
+     *  @param {Mesh|GLTFExportPart|GLTFPart|Array<GLTFExportPart|GLTFPart>} parts - A mesh, or the parts to write
+     *  @param {TileInfo|TextureInfo} [tileInfo] - The texture of a lone mesh
+     *  @param {Color} [color] - The color of a lone mesh
+     *  @return {Promise<ArrayBuffer>} - The file's bytes
+     *  @example
+     *  const bytes = await exportGLB(buildTorus(2), tile(10), hsl(.6, .8, .5));
+     *  @memberof GLTF */
+    export function exportGLB(parts: Mesh | GLTFExportPart | GLTFPart | Array<GLTFExportPart | GLTFPart>, tileInfo?: TileInfo | TextureInfo, color?: Color): Promise<ArrayBuffer>;
+    /** Save meshes as a glTF binary file (.glb), a download, as exportGLB writes them
+     *  @param {Mesh|GLTFExportPart|GLTFPart|Array<GLTFExportPart|GLTFPart>} parts - A mesh, or the parts to write
+     *  @param {string} [filename] - The file's name, .glb added when it has no such ending
+     *  @param {TileInfo|TextureInfo} [tileInfo] - The texture of a lone mesh
+     *  @param {Color} [color] - The color of a lone mesh
+     *  @return {Promise<void>} - Done once the download is handed to the browser
+     *  @example
+     *  saveGLB(bakeObjects3D(), 'level');
+     *  @memberof GLTF */
+    export function saveGLB(parts: Mesh | GLTFExportPart | GLTFPart | Array<GLTFExportPart | GLTFPart>, filename?: string, tileInfo?: TileInfo | TextureInfo, color?: Color): Promise<void>;
+    /** Bake 3D objects into the parts exportGLB writes: every mesh where it is in the world, its tint in its vertex
+     *  colors, one part for each tile and way of drawing (transparent, pixelated, double sided)
+     *  - Takes each object's 3D children too, the parts of a glTF model in its pose and of a prefab, and a voxel map's
+     *    blocks; each object once however it is reached
+     *  - Leaves out destroyed objects, objects with no mesh, and an InstancedMesh3D, whose copies it does not bake
+     *  @param {Array<EngineObject>} [objects] - The objects, every object by default
+     *  @return {Array<GLTFExportPart>}
+     *  @example
+     *  saveGLB(bakeObjects3D(), 'level'); // the whole scene as one model
+     *  @memberof GLTF */
+    export function bakeObjects3D(objects?: EngineObject[]): Array<GLTFExportPart>;
     /** Draw a debug wireframe box
      *  @param {Vector3} pos - Center
      *  @param {Vector3|number} [size] - Full size, a number for a cube

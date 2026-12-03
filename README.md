@@ -47,7 +47,7 @@ The code is very clean and well documented with many examples to get you started
 
 - Built-in 3D renderer that shares the canvas with your 2D game
 - 3D objects with the same physics, children and timers as 2D
-- Shape builders, extruded sprites and text, and OBJ and glTF model loading
+- Shape builders, extruded sprites and text, OBJ loading, and glTF import and export
 - Height map terrain, voxel maps and mesh colliders, with collision and raycasts
 - 3D levels and prefabs, built in the 3D level editor and loaded with one call
 - Shadow maps, colored lights, spotlights, lens flares, specular, emissive glow and fog
