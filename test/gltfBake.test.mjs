@@ -1,7 +1,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { bakeObjects3D, exportGLB, parseGLTF, Render3DPlugin, EngineObject3D, InstancedMesh3D, VoxelMap, Mesh,
-    TextureInfo, buildBox, buildGrid, vec2, vec3, tile, rgb, RED, BLUE, WHITE, PI, engineObjects } from
+    TextureInfo, MeshCollider, buildBox, buildGrid, vec2, vec3, tile, rgb, RED, BLUE, WHITE, PI, engineObjects } from
     '../dist/littlejs.esm.js';
 
 // bakeObjects3D: 3D objects into the parts exportGLB writes, each where it is in the world with its tint
@@ -143,6 +143,20 @@ test('a destroyed object, an instanced mesh and an object with no mesh are left 
     const parts = bakeObjects3D();
     assert.equal(parts.length, 1);
     assert.equal(triangleCount(parts[0].mesh), 12);
+});
+
+test('a mesh collider, which draws nothing, is left out, and its visible object baked once', ()=>
+{
+    // as the MeshCollider short and level3DAddMesh with meshCollision set them up: the collider beside or under the
+    // object that shows the same mesh
+    const mesh = buildBox(2), shown = new EngineObject3D(vec3(), mesh);
+    new MeshCollider(mesh);
+    shown.addChild(new MeshCollider(mesh));
+    for (const parts of [bakeObjects3D(), bakeObjects3D([shown])])
+    {
+        assert.equal(parts.length, 1);
+        assert.equal(triangleCount(parts[0].mesh), 12, 'the box once');
+    }
 });
 
 test('bake then export loads back with the same triangle count', async ()=>

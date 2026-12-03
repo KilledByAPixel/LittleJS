@@ -1504,7 +1504,8 @@ function bakeObjects3D(objects=engineObjects)
                 glass && add(glass, at, color, whole, true, pixelated);
             });
         }
-        else if (o.mesh && !(o instanceof InstancedMesh3D))
+        // a MeshCollider, known by its triangles, draws nothing: the object that shows its mesh is baked instead
+        else if (o.mesh && !(o instanceof InstancedMesh3D) && !(fields.triangles instanceof Float64Array))
             add(o.mesh, render3DObjectMatrix(o), color, o.tileInfo, transparent, pixelated);
         for (const part of isArray(fields.parts) ? fields.parts : [])
             bake(part);
