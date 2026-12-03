@@ -1,0 +1,95 @@
+<!DOCTYPE html><meta charset=utf-8>
+<script src=../../dist/littlejs.js></script><script src=smoke.js></script>
+<pre id=result>PENDING</pre>
+<script>
+// exportGLB with textures: a tile is cut from its padded sheet into a PNG of its own, the right way up, a tile with
+// holes keeps them as a MASK material, and a voxel map writes its whole sheet; drawn back, each matches the original
+'use strict';
+smokeRun(async ()=>
+{
+    setShowSplashScreen(false); setDebugWatermark(false);
+    setEngineManualStep(true); setCanvasFixedSize(vec2(64));
+    setCanvasClearColor(BLACK);
+    await engineInit(()=> { setCameraScale(1); new Render3DPlugin; });
+
+    // a sheet of three 12 pixel tiles, each with a 2 pixel blue border, as padding 2 cuts them: tile 0 yellow, tile 1
+    // red over green, tile 2 green with a clear hole in the middle
+    const canvas = document.createElement('canvas');
+    canvas.width = 48, canvas.height = 16;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#00f';
+    context.fillRect(0, 0, 48, 16);
+    const fill = (color, x, y, w, h)=> { context.fillStyle = color; context.fillRect(x, y, w, h); };
+    fill('#ff0', 2, 2, 12, 12);
+    fill('#f00', 18, 2, 12, 6);
+    fill('#0f0', 18, 8, 12, 6);
+    fill('#0f0', 34, 2, 12, 12);
+    context.clearRect(38, 6, 4, 4);
+    const sheet = new TextureInfo(canvas, true, false, true);
+    const tileAt = (i)=> tile(i, 12, sheet, 2);
+
+    // the GLB's JSON and its first image, decoded
+    const glbJSON = (bytes)=> JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, new DataView(bytes).getUint32(12, true))));
+    const glbImage = async (bytes)=>
+    {
+        const json = glbJSON(bytes), view = json.bufferViews[json.images[0].bufferView];
+        const start = 20 + new DataView(bytes).getUint32(12, true) + 8 + (view.byteOffset || 0);
+        const image = await createImageBitmap(new Blob([new Uint8Array(bytes, start, view.byteLength)]));
+        const c = new OffscreenCanvas(image.width, image.height).getContext('2d');
+        c.drawImage(image, 0, 0);
+        return {width: image.width, height: image.height, pixel: (x, y)=> [...c.getImageData(x, y, 1, 1).data]};
+    };
+
+    // a quad facing the camera, filling the view
+    const quad = new Mesh().addQuad(vec3(-4, 4, 0), vec3(-4, -4, 0), vec3(4, -4, 0), vec3(4, 4, 0));
+    // the colors drawn at a few places, by an object and by the same exported and loaded back
+    const places = [[.5, .8], [.5, .2], [.2, .5], [.8, .5], [.5, .5]];
+    const drawn = ()=> { engineStep(); return places.map(([x, y])=> smokePixel(x, y)); };
+    const compare = async (name, tileInfo)=>
+    {
+        const object = new EngineObject3D(vec3(), quad, tileInfo);
+        object.emissive = 1;
+        const before = drawn();
+        object.destroy(true);
+        const model = await parseGLTF(await exportGLB(quad, tileInfo)), copy = model.createObject();
+        copy.emissive = 1;
+        const after = drawn();
+        copy.destroy(true);
+        model.dispose();
+        check(name, before.every((p, i)=> smokeNear(p, after[i])), JSON.stringify({before, after}));
+    };
+
+    const striped = await exportGLB(quad, tileAt(1)), image = await glbImage(striped);
+    check('the image is the tile\'s size', image.width === 12 && image.height === 12, [image.width, image.height]);
+    check('the tile comes back as its own pixels, red over green', smokeNear(image.pixel(6, 2), [255, 0, 0, 255]) &&
+        smokeNear(image.pixel(6, 9), [0, 255, 0, 255]), [image.pixel(6, 2), image.pixel(6, 9)]);
+    check('no border of the sheet', [[0, 0], [11, 0], [0, 11], [11, 11]].every(([x, y])=>
+        !smokeNear(image.pixel(x, y), [0, 0, 255, 255])), [image.pixel(0, 0), image.pixel(11, 11)]);
+    // filtering is the object's, as the 3D pass draws, not the texture's: this sheet is pixelated for 2D
+    const json = glbJSON(striped), sampler = json.samplers?.[json.textures[0].sampler];
+    check('a part not pixelated writes a smooth sampler', sampler?.magFilter === 9729, JSON.stringify(sampler));
+    const hard = glbJSON(await exportGLB({mesh: quad, tileInfo: tileAt(1), pixelated: true}));
+    check('a pixelated part writes a nearest sampler', hard.samplers?.[0]?.magFilter === 9728,
+        JSON.stringify(hard.samplers));
+    check('a solid tile writes no alpha mode', json.materials[0].alphaMode === undefined, json.materials[0].alphaMode);
+    await compare('uvs are not turned: drawn back as the original draws', tileAt(1));
+
+    const holed = glbJSON(await exportGLB(quad, tileAt(2)));
+    check('a tile with holes writes a MASK material', holed.materials[0].alphaMode === 'MASK', holed.materials[0].alphaMode);
+    await compare('cutout alpha survives the round trip', tileAt(2));
+
+    const shared = glbJSON(await exportGLB([{mesh: quad, tileInfo: tileAt(1)}, {mesh: buildBox(), tileInfo: tileAt(1)}]));
+    check('parts on one tile share its image', shared.images.length === 1 && shared.textures.length === 1,
+        shared.images.length);
+
+    // a voxel map's uvs are across its whole sheet
+    const map = new VoxelMap(vec3(-1, -1, -1), vec3(2), tileAt(0));
+    map.setBlockType(1, 1);
+    map.setVoxel(vec3(), 1);
+    const voxels = await exportGLB(bakeObjects3D([map])), voxelImage = await glbImage(voxels);
+    check('a voxel map exports with its whole sheet', voxelImage.width === 48 && voxelImage.height === 16,
+        [voxelImage.width, voxelImage.height]);
+    map.destroy(true);
+    checkGLError();
+});
+</script>

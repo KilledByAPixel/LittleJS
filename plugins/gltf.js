@@ -1308,13 +1308,58 @@ async function exportGLB(parts, tileInfo, color)
     let byteLength = 0;
 
     // a typed array as a buffer view, 4 byte aligned, and an accessor over it
-    const accessor = (data, type, componentType, count, target, extra)=>
+    const bufferView = (data, target)=>
     {
         (json.bufferViews ||= []).push({buffer: 0, byteOffset: byteLength, byteLength: data.byteLength, target});
         views.push({offset: byteLength, data});
         byteLength = ceil((byteLength + data.byteLength) / 4) * 4;
-        (json.accessors ||= []).push({bufferView: json.bufferViews.length - 1, componentType, count, type, ...extra});
+        return json.bufferViews.length - 1;
+    };
+    const accessor = (data, type, componentType, count, target, extra)=>
+    {
+        (json.accessors ||= []).push({bufferView: bufferView(data, target), componentType, count, type, ...extra});
         return json.accessors.length - 1;
+    };
+
+    // a part's texture as a texture of the file: its tile cut from the sheet into a PNG of its own, so the uvs go
+    // out as they are, made once for each tile and way of filtering; undefined when there is no image to read, as
+    // headless, and whether it has see through pixels, which a solid material cuts as the 3D pass does
+    const textures = new Map;
+    const texture = async (part)=>
+    {
+        const source = part.tileInfo ?? part.textureInfo;
+        const sheet = source instanceof TextureInfo ? source : source?.textureInfo, image = sheet?.image;
+        if (!image?.width || !image.height || !canvasAvailable())
+        {
+            sheet && LOG('exportGLB: a texture with no image to read is left out');
+            return;
+        }
+        const whole = source instanceof TextureInfo || render3DWholeTiles.has(source);
+        const [x, y, w, h] = whole ? [0, 0, image.width, image.height] :
+            [source.pos.x, source.pos.y, source.size.x, source.size.y];
+        const pixelated = !!part.pixelated; // the object's, as the 3D pass filters, not the texture's
+        const key = [x, y, w, h, pixelated].join();
+        textures.has(sheet) || textures.set(sheet, new Map);
+        const made = textures.get(sheet);
+        if (!made.has(key))
+            made.set(key, (async ()=>
+            {
+                const context = createCanvasContext(w, h, true), canvas = context.canvas;
+                context.drawImage(image, x, y, w, h, 0, 0, w, h);
+                const alpha = context.getImageData(0, 0, w, h).data;
+                let seeThrough = false;
+                for (let i = 3; i < alpha.length && !seeThrough; i += 4)
+                    seeThrough = alpha[i] < 255;
+                const blob = 'convertToBlob' in canvas ? await canvas.convertToBlob() :
+                    await new Promise((resolve)=> canvas.toBlob(resolve));
+                (json.images ||= []).push({bufferView: bufferView(new Uint8Array(await blob.arrayBuffer())),
+                    mimeType: 'image/png'});
+                const filter = pixelated ? 9728 : 9729; // NEAREST or LINEAR
+                (json.samplers ||= []).push({magFilter: filter, minFilter: filter, wrapS: 10497, wrapT: 10497});
+                (json.textures ||= []).push({source: json.images.length - 1, sampler: json.samplers.length - 1});
+                return {index: json.textures.length - 1, seeThrough};
+            })());
+        return made.get(key);
     };
 
     for (const part of list)
@@ -1351,8 +1396,13 @@ async function exportGLB(parts, tileInfo, color)
         const tint = part.color || WHITE, material = /** @type {any} */ ({pbrMetallicRoughness:
             {baseColorFactor: [gltfLinear(tint.r), gltfLinear(tint.g), gltfLinear(tint.b), clamp(tint.a)],
             metallicFactor: 0}});
+        const image = await texture(part);
+        if (image)
+            material.pbrMetallicRoughness.baseColorTexture = {index: image.index};
         if (part.transparent || tint.a < 1)
             material.alphaMode = 'BLEND';
+        else if (image?.seeThrough)
+            material.alphaMode = 'MASK'; // cut at half, as the 3D pass draws a solid texture
         if (mesh.doubleSided)
             material.doubleSided = true;
         (json.materials ||= []).push(material);
