@@ -1273,3 +1273,119 @@ function gltfWhiteTexture()
 // brought across at load or a mid gray material would come out nearly black; 0 and 1 stay exact
 function gltfSRGB(c)
 { return c <= .0031308 ? c * 12.92 : c >= 1 ? c : 1.055 * c ** (1 / 2.4) - .055; }
+
+///////////////////////////////////////////////////////////////////////////////
+// glTF export
+
+/** A piece of what exportGLB writes: a mesh with its material, one mesh and node of the file each
+ *  - A GLTFPart of a loaded model is one too, its textureInfo read when it has no tileInfo
+ *  @typedef {Object} GLTFExportPart
+ *  @property {Mesh} mesh - The geometry, as a strip or indexed, left as it is
+ *  @property {TileInfo|TextureInfo} [tileInfo] - Its texture, the mesh's uvs across the tile, as an object draws it
+ *  @property {TextureInfo} [textureInfo] - A GLTFPart's texture, its uvs across the whole image
+ *  @property {Color} [color] - The material's color, multiplies the vertex colors
+ *  @property {boolean} [transparent] - Blended, as the transparent stage draws it; a color with alpha under 1 is too
+ *  @property {boolean} [pixelated] - Hard edged texture pixels
+ *  @memberof GLTF */
+
+/** Write meshes as a glTF binary file (.glb), which Blender, other engines and parseGLTF read
+ *  - Points, normals, uvs and vertex colors, each part a mesh, node and material of its own; a part with no
+ *    triangles is left out
+ *  - A strip mesh is written through an indexed copy, so the meshes given are never changed
+ *  @param {Mesh|GLTFExportPart|GLTFPart|Array<GLTFExportPart|GLTFPart>} parts - A mesh, or the parts to write
+ *  @param {TileInfo|TextureInfo} [tileInfo] - The texture of a lone mesh
+ *  @param {Color} [color] - The color of a lone mesh
+ *  @return {Promise<ArrayBuffer>} - The file's bytes
+ *  @example
+ *  const bytes = await exportGLB(buildTorus(2), tile(3), hsl(.6, .8, .5));
+ *  @memberof GLTF */
+async function exportGLB(parts, tileInfo, color)
+{
+    const list = parts instanceof Mesh ? [{mesh: parts, tileInfo, color}] : isArray(parts) ? parts : [parts];
+    const json = /** @type {any} */ ({asset: {version: '2.0', generator: 'LittleJS ' + engineVersion}, scene: 0,
+        scenes: [{nodes: []}]});
+    const views = [];
+    let byteLength = 0;
+
+    // a typed array as a buffer view, 4 byte aligned, and an accessor over it
+    const accessor = (data, type, componentType, count, target, extra)=>
+    {
+        (json.bufferViews ||= []).push({buffer: 0, byteOffset: byteLength, byteLength: data.byteLength, target});
+        views.push({offset: byteLength, data});
+        byteLength = ceil((byteLength + data.byteLength) / 4) * 4;
+        (json.accessors ||= []).push({bufferView: json.bufferViews.length - 1, componentType, count, type, ...extra});
+        return json.accessors.length - 1;
+    };
+
+    for (const part of list)
+    {
+        const mesh = part?.mesh;
+        ASSERT(mesh instanceof Mesh, 'exportGLB takes a Mesh or parts with a mesh');
+        ASSERT(!mesh.vertexData, RENDER3D_VERTEX_DATA_MESH + 'exportGLB');
+        const m = mesh.indices ? mesh : new Mesh().combine(mesh).toIndexed(), count = m.points.length;
+        if (!m.indices.length)
+            continue; // glTF has no empty geometry, and the rest of a scene still goes out
+        const positions = new Float32Array(count * 3), normals = new Float32Array(count * 3);
+        const uvs = new Float32Array(count * 2), colors = new Float32Array(count * 4);
+        const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+        for (let i = 0; i < count; ++i)
+        {
+            const p = m.points[i], n = m.normals[i] || RENDER3D_DEFAULT_NORMAL;
+            const uv = m.uvs[i] || RENDER3D_DEFAULT_UV, c = m.colors[i] || WHITE;
+            positions.set([p.x, p.y, p.z], i * 3);
+            normals.set([n.x, n.y, n.z], i * 3);
+            uvs.set([uv.x, uv.y], i * 2);
+            colors.set([gltfLinear(c.r), gltfLinear(c.g), gltfLinear(c.b), clamp(c.a)], i * 4);
+            [p.x, p.y, p.z].forEach((v, k)=> { low[k] = min(low[k], v); high[k] = max(high[k], v); });
+        }
+        // 16 bit indices while every index is under 65535, which the format keeps for restarting a strip
+        const indices = count > 65535 ? new Uint32Array(m.indices) : new Uint16Array(m.indices);
+        const attributes = {
+            POSITION: accessor(positions, 'VEC3', 5126, count, 34962, {min: low, max: high}),
+            NORMAL: accessor(normals, 'VEC3', 5126, count, 34962),
+            TEXCOORD_0: accessor(uvs, 'VEC2', 5126, count, 34962),
+            COLOR_0: accessor(colors, 'VEC4', 5126, count, 34962),
+        };
+        const index = accessor(indices, 'SCALAR', count > 65535 ? 5125 : 5123, indices.length, 34963);
+
+        const tint = part.color || WHITE, material = /** @type {any} */ ({pbrMetallicRoughness:
+            {baseColorFactor: [gltfLinear(tint.r), gltfLinear(tint.g), gltfLinear(tint.b), clamp(tint.a)],
+            metallicFactor: 0}});
+        if (part.transparent || tint.a < 1)
+            material.alphaMode = 'BLEND';
+        if (mesh.doubleSided)
+            material.doubleSided = true;
+        (json.materials ||= []).push(material);
+        (json.meshes ||= []).push({primitives: [{attributes, indices: index, material: json.materials.length - 1}]});
+        (json.nodes ||= []).push({mesh: json.meshes.length - 1});
+        json.scenes[0].nodes.push(json.nodes.length - 1);
+    }
+    ASSERT(json.meshes, 'exportGLB: nothing to write, every mesh is empty');
+    if (byteLength)
+        json.buffers = [{byteLength}];
+
+    // the container: a header, the JSON padded with spaces and the binary with zeros, each to 4 bytes
+    const text = new TextEncoder().encode(JSON.stringify(json));
+    const textLength = ceil(text.length / 4) * 4, binLength = byteLength && byteLength + 8;
+    const bytes = new Uint8Array(20 + textLength + binLength), view = new DataView(bytes.buffer);
+    view.setUint32(0, 0x46546C67, true); // glTF
+    view.setUint32(4, 2, true);
+    view.setUint32(8, bytes.length, true);
+    view.setUint32(12, textLength, true);
+    view.setUint32(16, 0x4E4F534A, true); // JSON
+    bytes.fill(0x20, 20, 20 + textLength);
+    bytes.set(text, 20);
+    if (byteLength)
+    {
+        const start = 20 + textLength;
+        view.setUint32(start, byteLength, true);
+        view.setUint32(start + 4, 0x004E4942, true); // BIN
+        for (const {offset, data} of views)
+            bytes.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), start + 8 + offset);
+    }
+    return bytes.buffer;
+}
+
+// an sRGB color channel as glTF keeps it, linear, the inverse of gltfSRGB, held to 0 to 1
+function gltfLinear(c)
+{ return c <= 0 ? 0 : c >= 1 ? 1 : c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }

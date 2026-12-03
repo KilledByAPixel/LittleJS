@@ -2071,6 +2071,12 @@ model.center().fit(size)             // move the model's bounds onto the origin 
                                      // size, every part together, like Mesh.center and fit; getBounds and
                                      // transform(matrix) as well
 
+// glTF export - meshes out as a .glb file that Blender, other engines and parseGLTF read
+await exportGLB(mesh, tileInfo, color)   // the file's bytes, an ArrayBuffer: points, normals, uvs and vertex colors;
+                                         // or exportGLB(parts), a list of GLTFExportPart {mesh, tileInfo, color,
+                                         // transparent, pixelated}, a mesh, node and material each, model.parts too;
+                                         // a part with no triangles is left out, the meshes given are not changed
+
 // Particles - the 3D twin of ParticleEmitter, camera facing billboards sorted with everything transparent
 new ParticleEmitter3D(pos3D, emitSize, emitTime, emitRate, emitConeAngle, tileInfo,
     colorStartA, colorStartB, colorEndA, colorEndB, particleTime, sizeStart, sizeEnd,
