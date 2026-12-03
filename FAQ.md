@@ -730,12 +730,12 @@ So build a material from a base color texture, a normal map, an emission map and
 `saveGLB` writes a mesh as a `.glb` file, the binary form of glTF, which Blender, other engines and `loadGLTF` open:
 
 ```javascript
-const mesh = buildTorus(2, .5);                  // a mesh you built
-saveGLB(mesh, 'ring', tile(3), hsl(.6, .8, .5)); // downloads ring.glb, its tile and color in the file
-saveGLB(bakeObjects3D(), 'level');                // the whole scene as one model
+const mesh = buildTorus(2, .5);                   // a mesh you built
+saveGLB(mesh, 'ring', tile(10), hsl(.6, .8, .5)); // downloads ring.glb, its tile and color in the file
+saveGLB(bakeObjects3D(), 'level');                 // the whole scene as one model
 ```
 
-The file holds the points, normals, uvs and vertex colors, and the tile, cut from its sheet as an image of its own. `bakeObjects3D` puts each object's mesh where it is in the world, with its tint, and makes a part for each tile, so a scene of a few tiles is a few parts. It takes the objects' children, a glTF model's parts as they are posed and a voxel map's blocks too. An `InstancedMesh3D` is left out, and so is a `MeshCollider`, which draws nothing. `exportGLB` gives the file's bytes instead, to send or keep. The [3D Mesh Operations](https://killedbyapixel.github.io/LittleJS/examples/?example=3D%20Mesh%20Operations) and [3D Voxels](https://killedbyapixel.github.io/LittleJS/examples/?example=3D%20Voxels) examples build things worth saving.
+The file holds the points, normals, uvs and vertex colors, and the tile, cut from its sheet as an image of its own; a tile's see through pixels are cut out of the mesh, as the 3D pass draws it, so a solid tile makes a solid model. `bakeObjects3D` puts each object's mesh where it is in the world, with its tint, and makes a part for each tile, so a scene of a few tiles is a few parts. It takes the objects' children, a glTF model's parts as they are posed and a voxel map's blocks too. An `InstancedMesh3D` is left out, and so is a `MeshCollider`, which draws nothing. `exportGLB` gives the file's bytes instead, to send or keep. The [3D Mesh Operations](https://killedbyapixel.github.io/LittleJS/examples/?example=3D%20Mesh%20Operations) and [3D Voxels](https://killedbyapixel.github.io/LittleJS/examples/?example=3D%20Voxels) examples build things worth saving.
 
 ### How do I use post-processing shaders?
 

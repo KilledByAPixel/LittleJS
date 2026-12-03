@@ -2075,7 +2075,9 @@ model.center().fit(size)             // move the model's bounds onto the origin 
 await exportGLB(mesh, tileInfo, color)   // the file's bytes, an ArrayBuffer: points, normals, uvs and vertex colors;
                                          // or exportGLB(parts), a list of GLTFExportPart {mesh, tileInfo, color,
                                          // transparent, pixelated}, a mesh, node and material each, model.parts too;
-                                         // a part with no triangles is left out, the meshes given are not changed
+                                         // a part with no triangles is left out, the meshes given are not changed;
+                                         // a material keeps only its color, texture, alpha and sides, so a loaded
+                                         // model written again loses its emissive, unlit and other settings
 await saveGLB(parts, filename)           // the same as a download, .glb added to the name; tileInfo and color
                                          // follow for a lone mesh
 bakeObjects3D(objects=engineObjects)     // 3D objects as parts for exportGLB: each mesh where it is in the world,
