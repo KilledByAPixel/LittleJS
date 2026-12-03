@@ -725,6 +725,18 @@ What does not:
 
 So build a material from a base color texture, a normal map, an emission map and one roughness value, and bake anything fancier into those textures. After loading, each object can still be changed in code, with `color`, `roughness`, `specular`, `reflectivity` and `emissive`, and a `Shader` of your own gives a look the built-in one does not have. The [3D Mesh](https://killedbyapixel.github.io/LittleJS/examples/?example=3D%20Mesh), [3D Materials](https://killedbyapixel.github.io/LittleJS/examples/?example=3D%20Materials) and [3D Shaders](https://killedbyapixel.github.io/LittleJS/examples/?example=3D%20Shaders) examples show these.
 
+### How do I save a mesh as a glTF file?
+
+`saveGLB` writes a mesh as a `.glb` file, the binary form of glTF, which Blender, other engines and `loadGLTF` open:
+
+```javascript
+const mesh = buildTorus(2, .5);                  // a mesh you built
+saveGLB(mesh, 'ring', tile(3), hsl(.6, .8, .5)); // downloads ring.glb, its tile and color in the file
+saveGLB(bakeObjects3D(), 'level');                // the whole scene as one model
+```
+
+The file holds the points, normals, uvs and vertex colors, and the tile, cut from its sheet as an image of its own. `bakeObjects3D` puts each object's mesh where it is in the world, with its tint, and makes a part for each tile, so a scene of a few tiles is a few parts. It takes the objects' children, a glTF model's parts as they are posed and a voxel map's blocks too. An `InstancedMesh3D` is left out. `exportGLB` gives the file's bytes instead, to send or keep. The [3D Mesh Operations](https://killedbyapixel.github.io/LittleJS/examples/?example=3D%20Mesh%20Operations) and [3D Voxels](https://killedbyapixel.github.io/LittleJS/examples/?example=3D%20Voxels) examples build things worth saving.
+
 ### How do I use post-processing shaders?
 
 LittleJS supports Shadertoy-style fragment shaders as a final pass on the rendered output via the post-process plugin. Create the plugin with your shader source in `gameInit`, once `engineInit` has set up WebGL:

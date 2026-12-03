@@ -1344,7 +1344,8 @@ async function exportGLB(parts, tileInfo, color)
         if (!made.has(key))
             made.set(key, (async ()=>
             {
-                const context = createCanvasContext(w, h, true), canvas = context.canvas;
+                const context = createCanvasContext(w, h, true);
+                const canvas = /** @type {OffscreenCanvas|HTMLCanvasElement} */ (context.canvas); // either, by browser
                 context.drawImage(image, x, y, w, h, 0, 0, w, h);
                 const alpha = context.getImageData(0, 0, w, h).data;
                 let seeThrough = false;

@@ -3,6 +3,11 @@
 What changed in each release, newest first. Releases before 1.20.0 are on the
 [GitHub releases page](https://github.com/KilledByAPixel/LittleJS/releases).
 
+## Unreleased
+
+### New Changes
+- glTF export: `saveGLB(mesh, filename, tileInfo, color)` saves a mesh as a `.glb` file that Blender, other engines and `loadGLTF` open, with its normals, uvs, vertex colors and tile, and `exportGLB` gives the bytes; `bakeObjects3D()` makes a scene one model, each object's mesh where it is with its tint, children, glTF models, prefabs and voxel maps too
+
 ## 1.31.2 - 2026-11-29
 
 ### Fixes
