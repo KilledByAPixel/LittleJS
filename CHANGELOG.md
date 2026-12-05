@@ -5,6 +5,9 @@ What changed in each release, newest first. Releases before 1.20.0 are on the
 
 ## Unreleased
 
+### Fixes
+- The 3D camera controls work in a build without the UI plugin, where they threw on the first mouse press
+
 ## 1.31.4 - 2026-12-03
 
 ### Fixes

@@ -1626,8 +1626,10 @@ function render3DReadPixels(textureInfo)
 
 ///////////////////////////////////////////////////////////////////////////////
 // whether the press held is the UI's, begun on a button, a slider or a plain panel, which the camera controls do
-// not turn by: a button's own press over it, and for the left button, the one the UI takes, a UI object held
-const render3DUIHasPress = (button=0)=> !!(button === 0 && uiSystem?.activeObject || uiSystem?.isPressOverUI(button));
+// not turn by: a button's own press over it, and for the left button, the one the UI takes, a UI object held; a
+// build without the UI plugin has no uiSystem declared at all
+const render3DUIHasPress = (button=0)=> typeof uiSystem !== 'undefined' &&
+    !!(button === 0 && uiSystem?.activeObject || uiSystem?.isPressOverUI(button));
 
 /**
  * CameraControl3D - Drag to turn the camera around a point, roll the wheel to zoom
