@@ -5,6 +5,9 @@ What changed in each release, newest first. Releases before 1.20.0 are on the
 
 ## Unreleased
 
+### New Changes
+- Layered ZzFX sounds: `new Sound([[zzfxA], [zzfxB, delay, volume]])` mixes several ZzFX sounds into one that plays like any other, each starting after its delay in seconds at its own volume; `zzfxLayers` gives the samples
+
 ### Fixes
 - The 3D camera controls work in a build without the UI plugin, where they threw on the first mouse press
 

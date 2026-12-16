@@ -787,6 +787,18 @@ const sound_jump = new Sound('jump.mp3'); // load an mp3 sound
 sound_click.play(pos, volume, pitch); // play a sound
 ```
 
+Several ZzFX sounds can be layered into one. Pass a list where each layer is a ZzFX array, how many seconds in it starts, and how much to scale its volume by. It is mixed once when it is made and plays like any other sound, with its pitch and randomness applied to all of it together, so the layers stay in time and in tune.
+
+```javascript
+// a golf swing, a swish and then a click as the ball is hit
+const sound_swing = new Sound([
+    [[,.1,440,.05,,.2,,,,30,,,,2,,,,.3,.03]],
+    [[,,1900,,.003,.03,3,1.5,-60,,,,,1,,,,.4,.006,,800], .045, .8],
+]);
+```
+
+A higher pitch plays the whole sound faster, the delays between its layers too. The Sound Effects example has a layered sound.
+
 ### How do I play music?
 
 Load an mp3 or ogg file with the regular `Sound` class and play it with `playMusic`, which loops by default. A file loads in the background, and a sound that has not loaded yet plays nothing, so play it from the callback the `Sound` calls once it has loaded, or failed to, which `isLoaded()` tells apart.

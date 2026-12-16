@@ -25,7 +25,10 @@ function gameInit()
     makeSoundButton(vec2( 0, 0),'🎹', 
         new Sound([1.5,.5,270,,.1,,1,1.5,,,,,,,,.1,.01]));
     makeSoundButton(vec2( 1, 0),'🏌️', 
-        new Sound([,,150,.05,,.05,,1.3,,,,,,3])); 
+        new Sound([ // two layers, a swish and then a click
+            [[,.1,440,.05,,.2,,,,30,,,,2,,,,.3,.03]],
+            [[,,1900,,.003,.03,3,1.5,-60,,,,,1,,,,.4,.006,,800], .045, .8]
+        ]));
     makeSoundButton(vec2(-1,-1),'🌊', 
         new Sound([,.2,40,.5,,1.5,,11,,,,,,199]));
     makeSoundButton(vec2( 0,-1),'🛰️', 
@@ -70,6 +73,15 @@ These arrays are not written by hand. The
 page for making a sound by ear, and it gives the array to paste into
 the code.
 
+### Layers
+The golf swing is two sounds mixed into one. In place of the numbers,
+`new Sound` takes a list of layers, and each layer is a list of its
+own: the numbers of a sound, how many seconds in it starts, and how
+much to scale its volume by. The swish starts at once and the click
+`.045` of a second later, as the club meets the ball. The two are
+mixed once, when the sound is made, so they always play in time and a
+change of pitch applies to both.
+
 ### Playing
 `sound.play()` plays it once. Because of the randomness, each play
 has a slightly different pitch, which keeps a sound that repeats
@@ -99,6 +111,7 @@ fitting it to the button.
   `[1.5,0,270`. Every play is now the same note.
 - Play every sound an octave up: change `sound.play()` to
   `sound.play(undefined, 1, 2)`.
+- Hear the swing come apart: change the click's `.045` to `.3`.
 - Make a sound in the ZzFX designer and paste its array over one of
   these.
 

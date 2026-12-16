@@ -428,6 +428,7 @@ export
     createAudioBuffer,
     zzfx,
     zzfxG,
+    zzfxLayers,
 
     // Base Object
     EngineObject,
