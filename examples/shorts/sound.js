@@ -14,27 +14,27 @@ function gameInit()
         button.textHeight = 100;
         button.onClick = ()=> sound.play();
     }
-    makeSoundButton(vec2(-1, 1),'💰', 
-        new Sound([,,1675,,.06,.24,1,1.82,,,837,.06]));
-    makeSoundButton(vec2( 0, 1),'🥊', 
-        new Sound([,,925,.04,.3,.6,1,.3,,6.27,-184,.09,.17]));
-    makeSoundButton(vec2( 1, 1),'✨', 
-        new Sound([,,539,0,.04,.29,1,1.92,,,567,.02,.02,,,,.04]));
-    makeSoundButton(vec2(-1, 0),'🐁', 
-        new Sound([,.2,1e3,.02,,.01,2,,18,,475,.01,.01]));
-    makeSoundButton(vec2( 0, 0),'🎹', 
-        new Sound([1.5,.5,270,,.1,,1,1.5,,,,,,,,.1,.01]));
-    makeSoundButton(vec2( 1, 0),'🏌️', 
-        new Sound([ // two layers, a swish and then a click
-            [[,.1,440,.05,,.2,,,,30,,,,2,,,,.3,.03]],
-            [[.8,,1500,,.01,.04,3,1.5,-99,,,,,1,50,,,.4,.006,,500], .05]
-        ]));
     makeSoundButton(vec2(-1,-1),'🌊', 
         new Sound([,.2,40,.5,,1.5,,11,,,,,,199]));
     makeSoundButton(vec2( 0,-1),'🛰️', 
         new Sound([,.5,847,.02,.3,.9,1,1.67,,,-294,.04,.13,,,,.1]));
     makeSoundButton(vec2( 1,-1),'⚡', 
         new Sound([,,471,,.09,.47,4,1.06,-6.7,,,,,.9,61,.1,,.82,.1]));
+    makeSoundButton(vec2(-1, 0),'🐁', 
+        new Sound([,.2,1e3,.02,,.01,2,,18,,475,.01,.01]));
+    makeSoundButton(vec2( 0, 0),'🎹', 
+        new Sound([1.5,.5,270,,.1,,1,1.5,,,,,,,,.1,.01]));
+    makeSoundButton(vec2( 1, 0),'✨', 
+        new Sound([,,539,0,.04,.29,1,1.92,,,567,.02,.02,,,,.04]));
+    makeSoundButton(vec2(-1, 1),'💰', 
+        new Sound([,,1675,,.06,.24,1,1.82,,,837,.06]));
+    makeSoundButton(vec2( 0, 1),'🥊', 
+        new Sound([,,925,.04,.3,.6,1,.3,,6.27,-184,.09,.17]));
+    makeSoundButton(vec2( 1, 1),'🏌️', 
+        new Sound([ // two layers, a swish and then a click
+            [[,.1,440,.05,,.2,,,,30,,,,2,,,,.3,.03]],
+            [[.8,,1500,,.01,.04,3,1.5,-99,,,,,1,50,,,.4,.006,,500], .05]
+        ]));
 }
 
 /* info
