@@ -787,13 +787,13 @@ const sound_jump = new Sound('jump.mp3'); // load an mp3 sound
 sound_click.play(pos, volume, pitch); // play a sound
 ```
 
-Several ZzFX sounds can be layered into one. Pass a list where each layer is a ZzFX array, how many seconds in it starts, and how much to scale its volume by. It is mixed once when it is made and plays like any other sound, with its pitch and randomness applied to all of it together, so the layers stay in time and in tune.
+Several ZzFX sounds can be layered into one. Pass a list where each layer is a ZzFX array and how many seconds in it starts; the volume in each array sets how loud the layers are next to each other. It is mixed once when it is made and plays like any other sound, with its pitch and randomness applied to all of it together, so the layers stay in time and in tune.
 
 ```javascript
 // a golf swing, a swish and then a click as the ball is hit
 const sound_swing = new Sound([
     [[,.1,440,.05,,.2,,,,30,,,,2,,,,.3,.03]],
-    [[,,1900,,.003,.03,3,1.5,-60,,,,,1,,,,.4,.006,,800], .045, .8],
+    [[.8,,1500,,.01,.04,3,1.5,-99,,,,,1,50,,,.4,.006,,500], .045],
 ]);
 ```
 

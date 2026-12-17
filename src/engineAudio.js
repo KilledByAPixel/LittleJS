@@ -245,7 +245,7 @@ function audioParamRamp(param, value, fadeTime=0)
  * Sound Object - Stores a sound for later
  * - this can be used to load and play wave, mp3, and ogg files
  * - it can also create sounds using the ZzFX sound generator
- * - several ZzFX sounds can be layered into one, each with its own delay and volume
+ * - several ZzFX sounds can be layered into one, each starting after its own delay
  * - can attenuate and apply stereo panning to sounds
  * - sound instance control with pause/resume capability
  *
@@ -258,8 +258,8 @@ function audioParamRamp(param, value, fadeTime=0)
  * // create a zzfx sound
  * const blip = new Sound([.5,.5]);
  *
- * // layer zzfx sounds into one, the second starts .1 seconds in at half volume
- * const chime = new Sound([[[1,,440]], [[1,,880], .1, .5]]);
+ * // layer zzfx sounds into one, the second starts .1 seconds in
+ * const chime = new Sound([[[1,,440]], [[.5,,880], .1]]);
  *
  * // play a sound
  * blip.play();
@@ -964,36 +964,35 @@ function playAudioBuffer(buffer, volume=1, rate=1, pan=0, loop=false, gainNode, 
  *  @memberof Audio */
 function zzfx(...zzfxSound) { return playSamples([zzfxG(...zzfxSound)]); }
 
-/** One layer of a layered ZzFX sound: its ZzFX parameters, seconds until it starts, and how much to scale its volume by
- *  @typedef {[Array<number|undefined>, number?, number?]} ZzfxLayer
+/** One layer of a layered ZzFX sound: its ZzFX parameters and seconds until it starts
+ *  @typedef {[Array<number|undefined>, number?]} ZzfxLayer
  *  @memberof Audio */
 
 /** Generate samples for several ZzFX sounds mixed into one, like a swish and then a click
  *  - Pass the same list to new Sound to play it like any other sound
  *  - Each layer's own randomness is left out, a Sound applies one to the whole so its layers stay in tune
  *  - The layers are added together with no limit, the same as if they were played at once
- *  @param {Array<ZzfxLayer>} layers - Each is [zzfxSound, delay=0, volume=1], with the delay in seconds
+ *  @param {Array<ZzfxLayer>} layers - Each is [zzfxSound, delay=0], with the delay in seconds
  *  @return {Float32Array} - The audio samples
  *  @memberof Audio
  *  @example
- *  // the second sound starts .1 seconds in at half volume
- *  const samples = zzfxLayers([[[1,,440]], [[1,,880], .1, .5]]); */
+ *  // the second sound starts .1 seconds in
+ *  const samples = zzfxLayers([[[1,,440]], [[.5,,880], .1]]); */
 function zzfxLayers(layers)
 {
-    const parts = layers.map(([zzfxSound, delay=0, volume=1])=>
+    const parts = layers.map(([zzfxSound, delay=0])=>
     {
         ASSERT(isArray(zzfxSound), 'each layer must be a list that starts with a zzfx array');
         ASSERT(isNumber(delay) && delay >= 0, 'layer delay must be positive or zero');
-        ASSERT(isNumber(volume), 'layer volume must be a number');
 
         zzfxSound = zzfxSound.slice(); // copy so we don't mutate the caller's array
         zzfxSound[1] = 0;              // no randomness
-        return {samples: zzfxG(...zzfxSound), start: round(delay * audioDefaultSampleRate), volume};
+        return {samples: zzfxG(...zzfxSound), start: round(delay * audioDefaultSampleRate)};
     });
     const mix = new Float32Array(max(...parts.map(({samples, start})=> start + samples.length)));
-    for (const {samples, start, volume} of parts)
+    for (const {samples, start} of parts)
         for (let i = samples.length; i--;)
-            mix[start + i] += samples[i] * volume;
+            mix[start + i] += samples[i];
     return mix;
 }
 

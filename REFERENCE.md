@@ -502,8 +502,8 @@ glDraw(x, y, sizeX, sizeY, angle=0, uv0X, uv0Y, uv1X, uv1Y, rgba=-1, rgbaAdditiv
 ```javascript
 // Sound Object
 Sound(zzfxSound, randomness, range, taper, onloadCallback) // Create a zzfx sound
-Sound([[zzfxSound, delay=0, volume=1], ...], randomness, range, taper) // Layer zzfx sounds into one, delay in seconds
-zzfxLayers([[zzfxSound, delay=0, volume=1], ...])      // The samples of a layered sound, a Float32Array
+Sound([[zzfxSound, delay=0], ...], randomness, range, taper) // Layer zzfx sounds into one, delay in seconds
+zzfxLayers([[zzfxSound, delay=0], ...])                // The samples of a layered sound, a Float32Array
 zzfx(...zzfxSound)                                     // Generate and play a zzfx sound at once, no Sound kept
 Sound(filename, randomness, range, taper, onloadCallback)  // Load a wave, mp3, or ogg; onloadCallback(sound) is
                                     // called once it loads or fails to, isLoaded says which

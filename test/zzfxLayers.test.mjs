@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-// Layered ZzFX sounds: several sounds mixed into one, each after its delay and at its volume.
+// Layered ZzFX sounds: several sounds mixed into one, each after its delay.
 // This file turns headless mode off, against a Web Audio stub whose buffers keep their samples.
 
 const ctxProto = globalThis.AudioContext.prototype;
@@ -18,24 +18,24 @@ const rate = LJS.audioDefaultSampleRate;
 const low = [1, 0, 220, 0, .1, .1], high = [.5, 0, 880, 0, .05, .05];
 
 // the mix written out plainly, to check against
-function expectedMix(a, b, start, volume)
+function expectedMix(a, b, start)
 {
     const mix = new Float32Array(Math.max(a.length, b.length + start));
     a.forEach((s, i)=> mix[i] += s);
-    b.forEach((s, i)=> mix[i + start] += s*volume);
+    b.forEach((s, i)=> mix[i + start] += s);
     return mix;
 }
 
-test('zzfxLayers mixes each layer in after its delay, at its volume', () =>
+test('zzfxLayers mixes each layer in after its delay', () =>
 {
     const a = LJS.zzfxG(...low), b = LJS.zzfxG(...high);
 
     // one that ends inside the first, then one that runs on past its end
     for (const delay of [.05, .18])
     {
-        const mix = LJS.zzfxLayers([[low], [high, delay, .5]]);
+        const mix = LJS.zzfxLayers([[low], [high, delay]]);
         assert.ok(mix instanceof Float32Array);
-        assert.deepEqual(mix, expectedMix(a, b, Math.round(delay*rate), .5));
+        assert.deepEqual(mix, expectedMix(a, b, Math.round(delay*rate)));
     }
 
     // the first layer can start late too
@@ -50,14 +50,14 @@ test('zzfxLayers leaves out each layer\'s own randomness and does not change the
     const random = [1, .5, 220, 0, .1, .1], sparse = [, , 880];
     const mix = LJS.zzfxLayers([[random], [sparse, .05]]);
     assert.deepEqual(mix, LJS.zzfxLayers([[random], [sparse, .05]]), 'the same each time');
-    assert.deepEqual(mix, expectedMix(LJS.zzfxG(1, 0, 220, 0, .1, .1), LJS.zzfxG(1, 0, 880), .05*rate, 1));
+    assert.deepEqual(mix, expectedMix(LJS.zzfxG(1, 0, 220, 0, .1, .1), LJS.zzfxG(1, 0, 880), .05*rate));
     assert.equal(random[1], .5);
     assert.ok(!(1 in sparse));
 });
 
 test('a Sound takes a list of layers as one sound', () =>
 {
-    const layers = [[low], [high, .18, .5]];
+    const layers = [[low], [high, .18]];
     const sound = new LJS.Sound(layers, .1, 30);
     const mix = LJS.zzfxLayers(layers);
     assert.ok(sound.isLoaded());
@@ -101,8 +101,7 @@ test('layers written wrong are caught in a debug build', () =>
     {
         assert.ok(asserts([low, high]), 'zzfx arrays not each wrapped as a layer');
         assert.ok(asserts([[low], [high, -1]]), 'a negative delay');
-        assert.ok(asserts([[low], [high, 0, '1']]), 'a volume that is not a number');
-        assert.ok(!asserts([[low], [high, .1, .5]]));
+        assert.ok(!asserts([[low], [high, .1]]));
     }
     finally { console.assert = assertWas; }
 });

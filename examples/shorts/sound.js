@@ -27,7 +27,7 @@ function gameInit()
     makeSoundButton(vec2( 1, 0),'🏌️', 
         new Sound([ // two layers, a swish and then a click
             [[,.1,440,.05,,.2,,,,30,,,,2,,,,.3,.03]],
-            [[,,1900,,.003,.03,3,1.5,-60,,,,,1,,,,.4,.006,,800], .045, .8]
+            [[.8,,1500,,.01,.04,3,1.5,-99,,,,,1,50,,,.4,.006,,500], .045]
         ]));
     makeSoundButton(vec2(-1,-1),'🌊', 
         new Sound([,.2,40,.5,,1.5,,11,,,,,,199]));
@@ -76,9 +76,10 @@ the code.
 ### Layers
 The golf swing is two sounds mixed into one. In place of the numbers,
 `new Sound` takes a list of layers, and each layer is a list of its
-own: the numbers of a sound, how many seconds in it starts, and how
-much to scale its volume by. The swish starts at once and the click
-`.045` of a second later, as the club meets the ball. The two are
+own: the numbers of a sound and how many seconds in it starts. The
+swish starts at once and the click `.045` of a second later, as the
+club meets the ball. The first number of each is its volume as ever,
+which sets how loud the layers are next to each other. The two are
 mixed once, when the sound is made, so they always play in time and a
 change of pitch applies to both.
 
