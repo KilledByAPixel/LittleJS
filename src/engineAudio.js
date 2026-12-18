@@ -954,7 +954,7 @@ function playAudioBuffer(buffer, volume=1, rate=1, pan=0, loop=false, gainNode, 
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// ZzFX - Zuper Zmall Zound Zynth - v1.4.0 by Frank Force
+// ZzFX - Zuper Zmall Zound Zynth - v1.4.1 by Frank Force
 
 /** Generate and play a ZzFX sound
  *
@@ -1061,6 +1061,7 @@ function zzfxG
         t = 0,         // sample time
         i = 0,         // sample index
         s = 0,         // sample value
+        r = 1,         // noise seed
         f,             // wave frequency
 
         // biquad LP/HP filter
@@ -1125,7 +1126,7 @@ function zzfxG
 
         f = (frequency += slide += deltaSlide) *// frequency
             cos(modulation*modOffset++);        // modulation
-        t += f + f*noise*(i*i*PI2%2-1);         // noise
+        t += f + f*noise*((r=r*48271%2147483647)/2**30-1); // noise, MINSTD random
 
         if (jump && ++jump > pitchJumpTime)     // pitch jump
         {

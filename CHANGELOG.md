@@ -9,6 +9,7 @@ What changed in each release, newest first. Releases before 1.20.0 are on the
 - Layered ZzFX sounds: `new Sound([[zzfxA], [zzfxB, delay]])` mixes several ZzFX sounds into one that plays like any other, each starting after its delay in seconds; `zzfxLayers` gives the samples
 
 ### Fixes
+- ZzFX 1.4.1: the noise parameter uses a seeded random generator (MINSTD), where the 1.4.0 noise repeated a 113 sample pattern that could give a noisy sound a faint metallic tone; sounds that use noise change slightly and still sound the same each time they are made
 - The 3D camera controls work in a build without the UI plugin, where they threw on the first mouse press
 
 ## 1.31.4 - 2026-12-03
