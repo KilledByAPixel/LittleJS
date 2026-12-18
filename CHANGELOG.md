@@ -11,6 +11,7 @@ What changed in each release, newest first. Releases before 1.20.0 are on the
 ### Fixes
 - ZzFX 1.4.1: the noise parameter uses a seeded random generator (MINSTD), where the 1.4.0 noise repeated a 113 sample pattern that could give a noisy sound a faint metallic tone; sounds that use noise change slightly and still sound the same each time they are made
 - The 3D camera controls work in a build without the UI plugin, where they threw on the first mouse press
+- `bakeObjects3D` leaves out a mesh made with `setVertexData` in a debug build too, where it asserted, so `saveGLB(bakeObjects3D())` saves a scene that has one; an additive object bakes as a plain part of its color, since glTF has no additive blending
 
 ## 1.31.4 - 2026-12-03
 

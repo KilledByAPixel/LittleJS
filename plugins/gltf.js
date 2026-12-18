@@ -1471,7 +1471,9 @@ async function saveGLB(parts, filename='model', tileInfo, color)
  *  colors, one part for each tile and way of drawing (transparent, pixelated, double sided)
  *  - Takes each object's 3D children too, the parts of a glTF model in its pose and of a prefab, and a voxel map's
  *    blocks; each object once however it is reached
- *  - Leaves out destroyed objects, objects with no mesh, and an InstancedMesh3D, whose copies it does not bake
+ *  - Leaves out destroyed objects, objects with no mesh, a mesh made with setVertexData, and an InstancedMesh3D, whose
+ *    copies it does not bake
+ *  - An additive object bakes as a plain part of its color, since glTF has no additive blending
  *  @param {Array<EngineObject>} [objects] - The objects, every object by default
  *  @return {Array<GLTFExportPart>}
  *  @example
@@ -1484,8 +1486,7 @@ function bakeObjects3D(objects=engineObjects)
     // a mesh into the part for its tile and way of drawing
     const add = (mesh, matrix, color, tileInfo, transparent, pixelated)=>
     {
-        ASSERT(!mesh.vertexData, RENDER3D_VERTEX_DATA_MESH + 'bakeObjects3D');
-        if (mesh.vertexData) return;
+        if (mesh.vertexData) return; // its vertices are in the GPU's layout, with no points to bake
         // a texture set as the tile, or a whole one's tile, covers all of the texture at any size
         const whole = tileInfo instanceof TextureInfo || render3DWholeTiles.has(tileInfo);
         const texture = tileInfo instanceof TextureInfo ? tileInfo : tileInfo?.textureInfo;

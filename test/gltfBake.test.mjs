@@ -1,7 +1,8 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { bakeObjects3D, exportGLB, parseGLTF, Render3DPlugin, EngineObject3D, InstancedMesh3D, VoxelMap, Mesh,
-    TextureInfo, MeshCollider, buildBox, buildGrid, vec2, vec3, tile, rgb, RED, BLUE, WHITE, PI, engineObjects } from
+    TextureInfo, MeshCollider, buildBox, buildGrid, vec2, vec3, tile, rgb, RED, BLUE, WHITE, PI, engineObjects,
+    RENDER3D_VERTEX_FLOATS } from
     '../dist/littlejs.esm.js';
 
 // bakeObjects3D: 3D objects into the parts exportGLB writes, each where it is in the world with its tint
@@ -150,6 +151,16 @@ test('a destroyed object, an instanced mesh and an object with no mesh are left 
     new EngineObject3D(vec3(3), buildBox()).destroy();
     new InstancedMesh3D(buildBox(), 4);
     new EngineObject3D(vec3(6));
+    const parts = bakeObjects3D();
+    assert.equal(parts.length, 1);
+    assert.equal(triangleCount(parts[0].mesh), 12);
+});
+
+test('a mesh made with setVertexData is left out, with no assert, and the rest baked', ()=>
+{
+    new EngineObject3D(vec3(), buildBox());
+    const generated = new Mesh().setVertexData(new Float32Array(3 * RENDER3D_VERTEX_FLOATS), new Uint16Array([0, 1, 2]));
+    new EngineObject3D(vec3(3), generated);
     const parts = bakeObjects3D();
     assert.equal(parts.length, 1);
     assert.equal(triangleCount(parts[0].mesh), 12);
