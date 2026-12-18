@@ -5,6 +5,8 @@ What changed in each release, newest first. Releases before 1.20.0 are on the
 
 ## Unreleased
 
+## 1.31.5 - 2026-12-18
+
 ### New Changes
 - Layered ZzFX sounds: `new Sound([[zzfxA], [zzfxB, delay]])` mixes several ZzFX sounds into one that plays like any other, each starting after its delay in seconds; `zzfxLayers` gives the samples
 

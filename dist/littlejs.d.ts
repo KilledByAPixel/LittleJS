@@ -66,6 +66,10 @@ declare module "littlejsengine" {
      */
     export type AudioEndedCallback = (source: AudioBufferSourceNode) => void;
     /**
+     * One layer of a layered ZzFX sound: its ZzFX parameters and seconds until it starts
+     */
+    export type ZzfxLayer = [Array<number | undefined>, number?];
+    /**
      * - Decides whether a tile counts as solid for a collision test or raycast
      */
     export type TileCollisionCallback = (tileData: number, pos: Vector2) => boolean;
@@ -5019,6 +5023,7 @@ declare module "littlejsengine" {
      * Sound Object - Stores a sound for later
      * - this can be used to load and play wave, mp3, and ogg files
      * - it can also create sounds using the ZzFX sound generator
+     * - several ZzFX sounds can be layered into one, each starting after its own delay
      * - can attenuate and apply stereo panning to sounds
      * - sound instance control with pause/resume capability
      *
@@ -5031,19 +5036,22 @@ declare module "littlejsengine" {
      * // create a zzfx sound
      * const blip = new Sound([.5,.5]);
      *
+     * // layer zzfx sounds into one, the second starts .1 seconds in
+     * const chime = new Sound([[[1,,440]], [[.5,,880], .1]]);
+     *
      * // play a sound
      * blip.play();
      */
     export class Sound {
         /** Create a sound object and cache the audio for later use
-         *  @param {string|URL|Array<number|undefined>} [asset] - Filename or URL of an audio file, or a zzfx array
-         *  @param {number} [randomness] - How much to randomize frequency each time sound plays, for zzfx sounds it overrides the array's own randomness, which is used if undefined
+         *  @param {string|URL|Array<number|undefined>|Array<ZzfxLayer>} [asset] - Filename or URL of an audio file, a zzfx array, or a list of layers to mix into one sound, see zzfxLayers
+         *  @param {number} [randomness] - How much to randomize frequency each time sound plays, for zzfx sounds it overrides the array's own randomness, the first layer's for layers, which is used if undefined
          *  @param {number} [range=soundDefaultRange] - World space max range of sound
          *  @param {number} [taper=soundDefaultTaper] - At what percentage of range should it start tapering
          *  @param {SoundLoadCallback} [onloadCallback] - Called once the sound has loaded, or its file failed to, so a
          *    game counting its sounds goes on; isLoaded says which
          */
-        constructor(asset?: string | URL | (number | undefined)[], randomness?: number, range?: number, taper?: number, onloadCallback?: SoundLoadCallback);
+        constructor(asset?: string | URL | (number | undefined)[] | ZzfxLayer[], randomness?: number, range?: number, taper?: number, onloadCallback?: SoundLoadCallback);
         /** @property {number} - Percentage of this sound currently loaded, sounds
          *  fetched from a url stay at 0 until decoding completes */
         loadedPercent: number;
@@ -5342,6 +5350,20 @@ declare module "littlejsengine" {
      *  @return {Float32Array} - The audio samples
      *  @memberof Audio */
     export function zzfxG(volume?: number, randomness?: number, frequency?: number, attack?: number, sustain?: number, release?: number, shape?: number, shapeCurve?: number, slide?: number, deltaSlide?: number, pitchJump?: number, pitchJumpTime?: number, repeatTime?: number, noise?: number, modulation?: number, bitCrush?: number, delay?: number, sustainVolume?: number, decay?: number, tremolo?: number, filter?: number): Float32Array;
+    /** One layer of a layered ZzFX sound: its ZzFX parameters and seconds until it starts
+     *  @typedef {[Array<number|undefined>, number?]} ZzfxLayer
+     *  @memberof Audio */
+    /** Generate samples for several ZzFX sounds mixed into one, like a swish and then a click
+     *  - Pass the same list to new Sound to play it like any other sound
+     *  - Each layer's own randomness is left out, a Sound applies one to the whole so its layers stay in tune
+     *  - The layers are added together with no limit, the same as if they were played at once
+     *  @param {Array<ZzfxLayer>} layers - Each is [zzfxSound, delay=0], with the delay in seconds
+     *  @return {Float32Array} - The audio samples
+     *  @memberof Audio
+     *  @example
+     *  // the second sound starts .1 seconds in
+     *  const samples = zzfxLayers([[[1,,440]], [[.5,,880], .1]]); */
+    export function zzfxLayers(layers: Array<ZzfxLayer>): Float32Array;
     /**
      * LittleJS Object Base Object Class
      * - Top level object class used by the engine
@@ -13497,7 +13519,9 @@ declare module "littlejsengine" {
      *  colors, one part for each tile and way of drawing (transparent, pixelated, double sided)
      *  - Takes each object's 3D children too, the parts of a glTF model in its pose and of a prefab, and a voxel map's
      *    blocks; each object once however it is reached
-     *  - Leaves out destroyed objects, objects with no mesh, and an InstancedMesh3D, whose copies it does not bake
+     *  - Leaves out destroyed objects, objects with no mesh, a mesh made with setVertexData, and an InstancedMesh3D, whose
+     *    copies it does not bake
+     *  - An additive object bakes as a plain part of its color, since glTF has no additive blending
      *  @param {Array<EngineObject>} [objects] - The objects, every object by default
      *  @return {Array<GLTFExportPart>}
      *  @example

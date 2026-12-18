@@ -35,7 +35,7 @@ const engineName = 'LittleJS';
  *  @type {string}
  *  @default
  *  @memberof Engine */
-const engineVersion = '1.31.4';
+const engineVersion = '1.31.5';
 
 /** Frames per second to update
  *  @type {number}
@@ -10047,6 +10047,7 @@ function audioParamRamp(param, value, fadeTime=0)
  * Sound Object - Stores a sound for later
  * - this can be used to load and play wave, mp3, and ogg files
  * - it can also create sounds using the ZzFX sound generator
+ * - several ZzFX sounds can be layered into one, each starting after its own delay
  * - can attenuate and apply stereo panning to sounds
  * - sound instance control with pause/resume capability
  *
@@ -10059,14 +10060,17 @@ function audioParamRamp(param, value, fadeTime=0)
  * // create a zzfx sound
  * const blip = new Sound([.5,.5]);
  *
+ * // layer zzfx sounds into one, the second starts .1 seconds in
+ * const chime = new Sound([[[1,,440]], [[.5,,880], .1]]);
+ *
  * // play a sound
  * blip.play();
  */
 class Sound
 {
     /** Create a sound object and cache the audio for later use
-     *  @param {string|URL|Array<number|undefined>} [asset] - Filename or URL of an audio file, or a zzfx array
-     *  @param {number} [randomness] - How much to randomize frequency each time sound plays, for zzfx sounds it overrides the array's own randomness, which is used if undefined
+     *  @param {string|URL|Array<number|undefined>|Array<ZzfxLayer>} [asset] - Filename or URL of an audio file, a zzfx array, or a list of layers to mix into one sound, see zzfxLayers
+     *  @param {number} [randomness] - How much to randomize frequency each time sound plays, for zzfx sounds it overrides the array's own randomness, the first layer's for layers, which is used if undefined
      *  @param {number} [range=soundDefaultRange] - World space max range of sound
      *  @param {number} [taper=soundDefaultTaper] - At what percentage of range should it start tapering
      *  @param {SoundLoadCallback} [onloadCallback] - Called once the sound has loaded, or its file failed to, so a
@@ -10081,7 +10085,7 @@ class Sound
         if (rangeIsDefault)
             range = soundDefaultRange;
 
-        false&&ASSERT(!asset || isArray(asset) || isStringLike(asset), 'asset must be a file name or zzfx array');
+        false&&ASSERT(!asset || isArray(asset) || isStringLike(asset), 'asset must be a file name, a zzfx array or a list of zzfx layers');
         false&&ASSERT(randomness === undefined || isNumber(randomness), 'randomness must be a number');
         false&&ASSERT(randomness === undefined || randomness >= 0 && randomness <=1, 'randomness must be between 0 and 1');
         false&&ASSERT(isNumber(range), 'range must be a number');
@@ -10125,17 +10129,16 @@ class Sound
 
         if (isArray(asset))
         {
-            // generate zzfx sound — copy so we don't mutate the caller's array
-            const zzfxSound = asset.slice();
+            // a list of arrays is layers, anything else is one zzfx sound
+            const layers = /** @type {Array<ZzfxLayer>} */ (isArray(asset[0]) ? asset : [[asset]]);
 
-            // remove randomness so it can be applied on playback, a value passed in wins over the array's
-            const randomnessIndex = 1;
-            this.randomness = randomness ?? clamp(zzfxSound[randomnessIndex] ?? .05); // 0 to 1, as one passed in
-            zzfxSound[randomnessIndex] = 0;
+            // randomness is applied to the whole on playback, a value passed in wins over the array's
+            // a first layer written wrong is left for zzfxLayers to say what is wrong with it
+            this.randomness = randomness ?? clamp(layers[0][0]?.[1] ?? .05); // 0 to 1, as one passed in
 
             // generate the zzfx samples, then hand them to an audio buffer so
             // the plain arrays can be released and every play shares the buffer
-            this.sampleChannels = [zzfxG(...zzfxSound)];
+            this.sampleChannels = [zzfxLayers(layers)];
             this.buildSampleBuffer();
             this.loadedPercent = 1;
             onloadCallback?.(this);
@@ -10754,7 +10757,7 @@ function playAudioBuffer(buffer, volume=1, rate=1, pan=0, loop=false, gainNode, 
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// ZzFX - Zuper Zmall Zound Zynth - v1.4.0 by Frank Force
+// ZzFX - Zuper Zmall Zound Zynth - v1.4.1 by Frank Force
 
 /** Generate and play a ZzFX sound
  *
@@ -10763,6 +10766,41 @@ function playAudioBuffer(buffer, volume=1, rate=1, pan=0, loop=false, gainNode, 
  *  @return {AudioBufferSourceNode|undefined} - The audio node of the sound played, undefined if play fails
  *  @memberof Audio */
 function zzfx(...zzfxSound) { return playSamples([zzfxG(...zzfxSound)]); }
+
+/** One layer of a layered ZzFX sound: its ZzFX parameters and seconds until it starts
+ *  @typedef {[Array<number|undefined>, number?]} ZzfxLayer
+ *  @memberof Audio */
+
+/** Generate samples for several ZzFX sounds mixed into one, like a swish and then a click
+ *  - Pass the same list to new Sound to play it like any other sound
+ *  - Each layer's own randomness is left out, a Sound applies one to the whole so its layers stay in tune
+ *  - The layers are added together with no limit, the same as if they were played at once
+ *  @param {Array<ZzfxLayer>} layers - Each is [zzfxSound, delay=0], with the delay in seconds
+ *  @return {Float32Array} - The audio samples
+ *  @memberof Audio
+ *  @example
+ *  // the second sound starts .1 seconds in
+ *  const samples = zzfxLayers([[[1,,440]], [[.5,,880], .1]]); */
+function zzfxLayers(layers)
+{
+    false&&ASSERT(isArray(layers) && layers.length > 0, 'zzfxLayers needs a list of one or more layers');
+    const parts = layers.map((layer)=>
+    {
+        false&&ASSERT(isArray(layer) && isArray(layer[0]), 'each layer must be a list that starts with a zzfx array, ' +
+            '[zzfxSound, delay], so a layer with no delay is [zzfxSound]', layer);
+        let [zzfxSound, delay=0] = layer;
+        false&&ASSERT(isNumber(delay) && delay >= 0, 'layer delay must be positive or zero', delay);
+
+        zzfxSound = zzfxSound.slice(); // copy so we don't mutate the caller's array
+        zzfxSound[1] = 0;              // no randomness
+        return {samples: zzfxG(...zzfxSound), start: round(delay * audioDefaultSampleRate)};
+    });
+    const mix = new Float32Array(max(0, ...parts.map(({samples, start})=> start + samples.length)));
+    for (const {samples, start} of parts)
+        for (let i = samples.length; i--;)
+            mix[start + i] += samples[i];
+    return mix;
+}
 
 /** Generate samples for a ZzFX sound
  *  @param {number}  [volume] - Volume scale (percent)
@@ -10829,6 +10867,7 @@ function zzfxG
         t = 0,         // sample time
         i = 0,         // sample index
         s = 0,         // sample value
+        r = 1,         // noise seed
         f,             // wave frequency
 
         // biquad LP/HP filter
@@ -10893,7 +10932,7 @@ function zzfxG
 
         f = (frequency += slide += deltaSlide) *// frequency
             cos(modulation*modOffset++);        // modulation
-        t += f + f*noise*(i*i*PI2%2-1);         // noise
+        t += f + f*noise*((r=r*48271%2147483647)/2**30-1); // noise, MINSTD random
 
         if (jump && ++jump > pitchJumpTime)     // pitch jump
         {
@@ -17056,7 +17095,8 @@ class LightSystemPlugin
     {
         false&&ASSERT(engineInitialized || headlessMode, 'create the plugin after engineInit, e.g. in gameInit');
         false&&ASSERT(!lightSystem, 'LightSystemPlugin already initialized');
-        false&&ASSERT(!postProcess, 'LightSystemPlugin must be created before PostProcessPlugin');
+        false&&ASSERT(typeof postProcess == 'undefined' || !postProcess,
+            'LightSystemPlugin must be created before PostProcessPlugin');
         lightSystem = this;
 
         /** @property {boolean} - When false, the render pass is skipped entirely */
@@ -35276,6 +35316,7 @@ class DirectionalLight3D extends Light3D
  *   normalMapFromHeight, HeightMap terrain and MeshCollider, the camera controls, ParticleEmitter3D and Trail3D,
  *   LensFlare3D, the OBJ loader and CSG
  * - Requires the Render3D plugin and goes after it, everything here is part of its Render3D namespace
+ * - The camera controls also need the Camera plugin, camera.js, which moves the camera after the objects
  */
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -36896,8 +36937,10 @@ function render3DReadPixels(textureInfo)
 
 ///////////////////////////////////////////////////////////////////////////////
 // whether the press held is the UI's, begun on a button, a slider or a plain panel, which the camera controls do
-// not turn by: a button's own press over it, and for the left button, the one the UI takes, a UI object held
-const render3DUIHasPress = (button=0)=> !!(button === 0 && uiSystem?.activeObject || uiSystem?.isPressOverUI(button));
+// not turn by: a button's own press over it, and for the left button, the one the UI takes, a UI object held; a
+// build without the UI plugin has no uiSystem declared at all
+const render3DUIHasPress = (button=0)=> typeof uiSystem !== 'undefined' &&
+    !!(button === 0 && uiSystem?.activeObject || uiSystem?.isPressOverUI(button));
 
 /**
  * CameraControl3D - Drag to turn the camera around a point, roll the wheel to zoom
@@ -39550,6 +39593,8 @@ class VoxelMap extends EngineObject3D
  * - level3DAddType names the types a game makes them from, as objectLayersAddType does in 2D
  * - level3DLoad makes every object of a level
  * - Box, Sphere, Cylinder and Light are built in, to block out and light a level with no code
+ * - A Cylinder, terrain and meshCollision need the 3D Extras plugin, render3dExtras.js, and a block map the voxel
+ *   plugin, render3dVoxels.js
  * - The 3D level editor, in debug builds, edits the level a game loaded
  * @namespace Level3D
  */
@@ -42862,7 +42907,9 @@ async function saveGLB(parts, filename='model', tileInfo, color)
  *  colors, one part for each tile and way of drawing (transparent, pixelated, double sided)
  *  - Takes each object's 3D children too, the parts of a glTF model in its pose and of a prefab, and a voxel map's
  *    blocks; each object once however it is reached
- *  - Leaves out destroyed objects, objects with no mesh, and an InstancedMesh3D, whose copies it does not bake
+ *  - Leaves out destroyed objects, objects with no mesh, a mesh made with setVertexData, and an InstancedMesh3D, whose
+ *    copies it does not bake
+ *  - An additive object bakes as a plain part of its color, since glTF has no additive blending
  *  @param {Array<EngineObject>} [objects] - The objects, every object by default
  *  @return {Array<GLTFExportPart>}
  *  @example
@@ -42875,8 +42922,7 @@ function bakeObjects3D(objects=engineObjects)
     // a mesh into the part for its tile and way of drawing
     const add = (mesh, matrix, color, tileInfo, transparent, pixelated)=>
     {
-        false&&ASSERT(!mesh.vertexData, RENDER3D_VERTEX_DATA_MESH + 'bakeObjects3D');
-        if (mesh.vertexData) return;
+        if (mesh.vertexData) return; // its vertices are in the GPU's layout, with no points to bake
         // a texture set as the tile, or a whole one's tile, covers all of the texture at any size
         const whole = tileInfo instanceof TextureInfo || render3DWholeTiles.has(tileInfo);
         const texture = tileInfo instanceof TextureInfo ? tileInfo : tileInfo?.textureInfo;
