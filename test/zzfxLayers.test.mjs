@@ -105,3 +105,25 @@ test('layers written wrong are caught in a debug build', () =>
     }
     finally { console.assert = assertWas; }
 });
+
+test('a layer list written wrong fails with an assert that says why, not an error from inside', () =>
+{
+    const assertWas = console.assert;
+    console.assert = ()=> {};
+    const error = (make)=>
+    {
+        try { make(); } catch (e) { return e.message; }
+    };
+    try
+    {
+        for (const [name, make] of [
+            ['no layers',                       ()=> LJS.zzfxLayers([])],
+            ['an empty layer',                  ()=> LJS.zzfxLayers([[]])],
+            ['a layer that is not a list',      ()=> LJS.zzfxLayers([[low], .1])],
+            ['a Sound with an empty layer',     ()=> new LJS.Sound([[]])],
+            ['a Sound with a layer not a list', ()=> new LJS.Sound([[low], .1])],
+        ])
+            assert.match(error(make) ?? 'no error', /^Assert failed/, name);
+    }
+    finally { console.assert = assertWas; }
+});

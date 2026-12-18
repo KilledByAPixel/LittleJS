@@ -77,7 +77,7 @@ the code.
 The golf swing is two sounds mixed into one. In place of the numbers,
 `new Sound` takes a list of layers, and each layer is a list of its
 own: the numbers of a sound and how many seconds in it starts. The
-swish starts at once and the click `.045` of a second later, as the
+swish starts at once and the click `.05` of a second later, as the
 club meets the ball. The first number of each is its volume as ever,
 which sets how loud the layers are next to each other. The two are
 mixed once, when the sound is made, so they always play in time and a
@@ -112,7 +112,7 @@ fitting it to the button.
   `[1.5,0,270`. Every play is now the same note.
 - Play every sound an octave up: change `sound.play()` to
   `sound.play(undefined, 1, 2)`.
-- Hear the swing come apart: change the click's `.045` to `.3`.
+- Hear the swing come apart: change the click's `.05` to `.3`.
 - Make a sound in the ZzFX designer and paste its array over one of
   these.
 

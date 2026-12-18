@@ -64,7 +64,8 @@ class LightSystemPlugin
     {
         ASSERT(engineInitialized || headlessMode, 'create the plugin after engineInit, e.g. in gameInit');
         ASSERT(!lightSystem, 'LightSystemPlugin already initialized');
-        ASSERT(!postProcess, 'LightSystemPlugin must be created before PostProcessPlugin');
+        ASSERT(typeof postProcess == 'undefined' || !postProcess,
+            'LightSystemPlugin must be created before PostProcessPlugin');
         lightSystem = this;
 
         /** @property {boolean} - When false, the render pass is skipped entirely */

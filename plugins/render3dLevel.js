@@ -5,6 +5,8 @@
  * - level3DAddType names the types a game makes them from, as objectLayersAddType does in 2D
  * - level3DLoad makes every object of a level
  * - Box, Sphere, Cylinder and Light are built in, to block out and light a level with no code
+ * - A Cylinder, terrain and meshCollision need the 3D Extras plugin, render3dExtras.js, and a block map the voxel
+ *   plugin, render3dVoxels.js
  * - The 3D level editor, in debug builds, edits the level a game loaded
  * @namespace Level3D
  */

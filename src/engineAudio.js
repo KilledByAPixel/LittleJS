@@ -283,7 +283,7 @@ class Sound
         if (rangeIsDefault)
             range = soundDefaultRange;
 
-        ASSERT(!asset || isArray(asset) || isStringLike(asset), 'asset must be a file name or zzfx array');
+        ASSERT(!asset || isArray(asset) || isStringLike(asset), 'asset must be a file name, a zzfx array or a list of zzfx layers');
         ASSERT(randomness === undefined || isNumber(randomness), 'randomness must be a number');
         ASSERT(randomness === undefined || randomness >= 0 && randomness <=1, 'randomness must be between 0 and 1');
         ASSERT(isNumber(range), 'range must be a number');
@@ -331,7 +331,8 @@ class Sound
             const layers = /** @type {Array<ZzfxLayer>} */ (isArray(asset[0]) ? asset : [[asset]]);
 
             // randomness is applied to the whole on playback, a value passed in wins over the array's
-            this.randomness = randomness ?? clamp(layers[0][0][1] ?? .05); // 0 to 1, as one passed in
+            // a first layer written wrong is left for zzfxLayers to say what is wrong with it
+            this.randomness = randomness ?? clamp(layers[0][0]?.[1] ?? .05); // 0 to 1, as one passed in
 
             // generate the zzfx samples, then hand them to an audio buffer so
             // the plain arrays can be released and every play shares the buffer
@@ -980,16 +981,19 @@ function zzfx(...zzfxSound) { return playSamples([zzfxG(...zzfxSound)]); }
  *  const samples = zzfxLayers([[[1,,440]], [[.5,,880], .1]]); */
 function zzfxLayers(layers)
 {
-    const parts = layers.map(([zzfxSound, delay=0])=>
+    ASSERT(isArray(layers) && layers.length > 0, 'zzfxLayers needs a list of one or more layers');
+    const parts = layers.map((layer)=>
     {
-        ASSERT(isArray(zzfxSound), 'each layer must be a list that starts with a zzfx array');
-        ASSERT(isNumber(delay) && delay >= 0, 'layer delay must be positive or zero');
+        ASSERT(isArray(layer) && isArray(layer[0]), 'each layer must be a list that starts with a zzfx array, ' +
+            '[zzfxSound, delay], so a layer with no delay is [zzfxSound]', layer);
+        let [zzfxSound, delay=0] = layer;
+        ASSERT(isNumber(delay) && delay >= 0, 'layer delay must be positive or zero', delay);
 
         zzfxSound = zzfxSound.slice(); // copy so we don't mutate the caller's array
         zzfxSound[1] = 0;              // no randomness
         return {samples: zzfxG(...zzfxSound), start: round(delay * audioDefaultSampleRate)};
     });
-    const mix = new Float32Array(max(...parts.map(({samples, start})=> start + samples.length)));
+    const mix = new Float32Array(max(0, ...parts.map(({samples, start})=> start + samples.length)));
     for (const {samples, start} of parts)
         for (let i = samples.length; i--;)
             mix[start + i] += samples[i];

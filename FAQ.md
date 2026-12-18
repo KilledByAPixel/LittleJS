@@ -299,7 +299,7 @@ Camera settings (`setCameraPos`, `setCameraScale`, `setCameraAngle`) are safe to
 
 ### What plugins ship with LittleJS?
 
-Plugins are self-contained features that live alongside the engine but aren't part of it — nothing in the core engine source references them, and they only depend on the public engine API. Drop in only what you need:
+Plugins are self-contained features that live alongside the engine but aren't part of it — nothing in the core engine source references them, and they depend on the public engine API, or on another plugin where the table says so. Drop in only what you need:
 
 | Plugin | Purpose |
 |--------|---------|
@@ -307,7 +307,7 @@ Plugins are self-contained features that live alongside the engine but aren't pa
 | `render3d.js` | The built-in 3D renderer: the camera, lighting, shadows and fog, into the same canvas as the 2D scene (needs `math3d.js`) |
 | `render3dMesh.js` | Meshes and the basic shape builders, `buildBox`, `buildSphere`, `buildGrid`, `buildLathe` and `buildSky` (goes after `render3d.js`) |
 | `render3dObject.js` | `EngineObject3D`, `InstancedMesh3D` and the lights (goes after `render3dMesh.js`) |
-| `render3dExtras.js` | The rest of the 3D toolkit on top of it: more shape builders, terrain, camera controls, 3D particles and trails, and the OBJ loader |
+| `render3dExtras.js` | The rest of the 3D toolkit on top of it: more shape builders, terrain, camera controls, 3D particles and trails, and the OBJ loader (the camera controls need `camera.js`) |
 | `gltf.js` | Loads glTF and GLB models onto the 3D renderer: meshes, node placement and node animations, colors and textures |
 | `threejs.js` | Renders a Three.js scene behind the LittleJS canvas, an alternative to `render3d.js` |
 | `box2d.js` | Full Box2D physics via WebAssembly (more realistic than the built-in arcade physics) |
@@ -319,12 +319,12 @@ Plugins are self-contained features that live alongside the engine but aren't pa
 | `pathFinder.js` | Grid-based A* pathfinding with optional path smoothing |
 | `tweakables.js` | A debug panel to change values live while the game runs, press 9 with the debug overlay open |
 | `medalSystem.js` | Achievement / medal tracking with popup notifications |
-| `newgrounds.js` | Newgrounds.io integration (medals held on the server, scoreboards, cloud saves, events) |
-| `wavedash.js` | Wavedash integration (achievements, leaderboards, cloud saves, stats, presence); medals and cloud saves the same shape as the Newgrounds one, scores its own |
+| `newgrounds.js` | Newgrounds.io integration (medals held on the server, scoreboards, cloud saves, events); needs `medalSystem.js` |
+| `wavedash.js` | Wavedash integration (achievements, leaderboards, cloud saves, stats, presence); medals and cloud saves the same shape as the Newgrounds one, scores its own; needs `medalSystem.js` |
 | `audioEffects.js` | Web Audio effects like filter, reverb, delay, distortion and compressor, for a group of sounds or everything |
 | `drawUtilities.js` | Higher-level drawing helpers like nine-slice and three-slice |
 | `render3dVoxels.js` | `VoxelMap`, a 3D grid of blocks that draws itself and that objects collide with |
-| `render3dLevel.js` | 3D levels as JSON: object types, prefabs, a scene block, block maps and terrain, loaded with `level3DLoad` |
+| `render3dLevel.js` | 3D levels as JSON: object types, prefabs, a scene block, block maps and terrain, loaded with `level3DLoad` (a Cylinder, terrain and mesh collision need `render3dExtras.js`, block maps `render3dVoxels.js`) |
 | `render3dDebug.js` | 3D debug draws (`debugBox3D`, `debugSphere3D`, `debugLine3D`), in debug builds only |
 | `render3dEditor.js` | The free camera and the 3D level editor, in debug builds only |
 | `sceneSystem.js` | Scenes as plain objects, switched with `setScene` |
@@ -793,7 +793,7 @@ Several ZzFX sounds can be layered into one. Pass a list where each layer is a Z
 // a golf swing, a swish and then a click as the ball is hit
 const sound_swing = new Sound([
     [[,.1,440,.05,,.2,,,,30,,,,2,,,,.3,.03]],
-    [[.8,,1500,,.01,.04,3,1.5,-99,,,,,1,50,,,.4,.006,,500], .045],
+    [[.8,,1500,,.01,.04,3,1.5,-99,,,,,1,50,,,.4,.006,,500], .05],
 ]);
 ```
 

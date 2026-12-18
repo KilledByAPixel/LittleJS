@@ -4,6 +4,7 @@
  *   normalMapFromHeight, HeightMap terrain and MeshCollider, the camera controls, ParticleEmitter3D and Trail3D,
  *   LensFlare3D, the OBJ loader and CSG
  * - Requires the Render3D plugin and goes after it, everything here is part of its Render3D namespace
+ * - The camera controls also need the Camera plugin, camera.js, which moves the camera after the objects
  */
 
 'use strict';
