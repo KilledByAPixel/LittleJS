@@ -558,6 +558,7 @@ async function engineInit(gameInit, gameUpdate, gameUpdatePost, gameRender, game
         if (!manualStepAtStart)
             frameTimeDeltaMS = engineSmoothDelta(frameTimeDeltaMS);
         audioUpdateVolume();
+        audioUpdateClock();
         // the time keys work as the other debug keys do, see debugKeysActive
         const debugKeys = false && debugKeysActive();
         const debugSpeedUp   = debugKeys && (keyIsDown('Equal') || keyIsDown('NumpadAdd')); // +, the numpad's too
@@ -9827,6 +9828,33 @@ function audioContextMake() { try { return new AudioContext; } catch { } }
 
 // resume the audio, a refusal caught so it is not an uncaught error in the console, the next gesture tries again
 function audioResume() { audioContext?.resume()?.catch?.(()=> {}); }
+
+// a phone locked and unlocked can leave the context saying it runs with its clock stopped and no sound coming out,
+// a WebKit bug that Chrome on an iPhone shares, where resume does nothing and only a suspend starts it again; so each
+// frame the clock is watched, and one stopped for a second while running is suspended and resumed, one restart at a
+// time, a suspend that never settles given half a second; a resume refused waits for the next input, as then the
+// context is not running, and one that settles running with the clock still stopped is restarted again a second later
+let audioClockLast = -1, audioClockMovedTime = 0, audioClockRestarting = false; // the first frame counts as moving
+function audioUpdateClock()
+{
+    if (!audioContext || headlessMode) return;
+    const now = performance.now(), clock = audioContext.currentTime;
+    if (audioContext.state != 'running' || audioPagePaused() || clock != audioClockLast)
+    {
+        // not running, paused by the page, or moving, so a stop is counted from here
+        audioClockLast = clock;
+        audioClockMovedTime = now;
+    }
+    else if (!audioClockRestarting && now - audioClockMovedTime > 1e3)
+    {
+        audioClockRestarting = true;
+        audioClockMovedTime = now;
+        Promise.race([audioContext.suspend(), new Promise((resolve)=> setTimeout(resolve, 500))]).catch(()=> {})
+            // a page paused meanwhile stays suspended, and the page resumes it when it comes back
+            .then(()=> { if (!audioPagePaused()) return audioContext.resume(); audioSuspendedByPage = true; })
+            .catch(()=> {}).finally(()=> audioClockRestarting = false);
+    }
+}
 
 /** Master gain node for all audio to pass through, made at load so effects can connect to it any time
  *  @type {GainNode}

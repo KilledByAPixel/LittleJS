@@ -8,6 +8,7 @@ What changed in each release, newest first. Releases before 1.20.0 are on the
 ## 1.31.6 - 2026-12-26
 
 ### Fixes
+- Sound comes back after a phone is locked and unlocked, where the audio could say it was running with its clock stopped and stay silent until the page reloaded; the engine watches the audio clock and restarts one stopped for a second
 - The canvas is centered with `inset:0; margin:auto` instead of a CSS transform, so a game, a page or a tool like a platform's inspector that sets the canvas's `transform` no longer moves it off center
 
 ## 1.31.5 - 2026-12-18

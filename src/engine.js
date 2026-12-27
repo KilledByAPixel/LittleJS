@@ -555,6 +555,7 @@ async function engineInit(gameInit, gameUpdate, gameUpdatePost, gameRender, game
         if (!manualStepAtStart)
             frameTimeDeltaMS = engineSmoothDelta(frameTimeDeltaMS);
         audioUpdateVolume();
+        audioUpdateClock();
         // the time keys work as the other debug keys do, see debugKeysActive
         const debugKeys = debug && debugKeysActive();
         const debugSpeedUp   = debugKeys && (keyIsDown('Equal') || keyIsDown('NumpadAdd')); // +, the numpad's too
