@@ -26,6 +26,7 @@ If you don't find an answer here, feel free to ask the community or check the do
 
 **Graphics and Sound**
 - [How do I load and add images to my game?](#how-do-i-load-and-add-images-to-my-game)
+- [What image formats can I use, and do I need an atlas?](#what-image-formats-can-i-use-and-do-i-need-an-atlas)
 - [What is the tile function and how do tile indexes work?](#what-is-the-tile-function-and-how-do-tile-indexes-work)
 - [Can I add and switch between multiple sprites for a game object?](#can-i-add-and-switch-between-multiple-sprites-for-a-game-object)
 - [There are thin lines around my sprites sometimes, how can I fix that?](#there-are-thin-lines-around-my-sprites-sometimes-how-can-i-fix-that)
@@ -517,6 +518,26 @@ engineInit(gameInit, gameUpdate, gameUpdatePost, gameRender, gameRenderPost, ima
 ```
 
 Once loaded, the underlying images are available via `textureInfos[0].image`, `textureInfos[1].image`, etc. This is useful for tasks like reading pixel data to generate a level — the [Level Editor short](https://killedbyapixel.github.io/LittleJS/examples/?example=Level%20Editor) loads a level from data instead, and [examples/module/game.js](examples/module/game.js) builds one from a string.
+
+### What image formats can I use, and do I need an atlas?
+
+Any image the browser can load works: PNG, JPG, WebP and SVG. PNG or WebP suit most sprites. An SVG needs a `width` and `height` on its `<svg>` tag, since one with only a `viewBox` does not draw with WebGL. It becomes pixels at that size when it loads, so make it as large as it will be drawn.
+
+There is no set limit on how many images you load. What costs time is switching between them while drawing: sprites in a row from one image are drawn in one batch, and each switch starts another. 300 sprites from one image are 1 draw call, and 300 that alternate between three images are 300. A few images, like a tile sheet and a background, are fine; an atlas helps once many sprites from many images are on screen at once.
+
+You do not have to build the atlas yourself. `loadSprite` packs separate files into a shared texture sheet as they load:
+
+```javascript
+let playerTile, runTile;
+async function gameInit()
+{
+    playerTile = loadSprite('player.png');     // a single sprite
+    runTile = loadSprite('run.png', vec2(16)); // frames of 16x16 pixels
+    await spritesReady(); // start the game once they are in
+}
+```
+
+The [Texture Sheet short](https://killedbyapixel.github.io/LittleJS/examples/?example=Texture%20Sheet) shows it, and `loadAtlas` reads an atlas made in TexturePacker or Aseprite.
 
 ### What is the tile function and how do tile indexes work?
 
