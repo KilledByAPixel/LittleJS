@@ -5,6 +5,8 @@ What changed in each release, newest first. Releases before 1.20.0 are on the
 
 ## Unreleased
 
+## 1.31.6 - 2026-12-26
+
 ### Fixes
 - The canvas is centered with `inset:0; margin:auto` instead of a CSS transform, so a game, a page or a tool like a platform's inspector that sets the canvas's `transform` no longer moves it off center
 
