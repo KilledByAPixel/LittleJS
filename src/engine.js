@@ -765,9 +765,9 @@ async function engineInit(gameInit, gameUpdate, gameUpdatePost, gameRender, game
     debugInit();
 
     // setup canvases
-    // transform way is still more reliable than flexbox or grid
+    // centered by auto margins, not flexbox or grid, and not a transform, which a game or tool may set
     const styleCanvas = 'position:absolute;'+ // allow canvases to overlap
-        'top:50%;left:50%;transform:translate(-50%,-50%)'; // center on screen
+        'inset:0;margin:auto'; // center on screen
     mainCanvas.style.cssText = styleCanvas;
     if (glCanvas)
         glCanvas.style.cssText = styleCanvas;
