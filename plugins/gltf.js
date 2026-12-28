@@ -1267,7 +1267,7 @@ let gltfWhiteTextureInfo;
 function gltfWhiteTexture()
 {
     if (gltfWhiteTextureInfo || !glContext || !canvasAvailable()) return gltfWhiteTextureInfo;
-    const context = createCanvasContext(1);
+    const context = createCanvasContext(1, 1, true);
     context.fillStyle = '#fff';
     context.fillRect(0, 0, 1, 1);
     return gltfWhiteTextureInfo = new TextureInfo(context.canvas);

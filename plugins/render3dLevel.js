@@ -324,7 +324,7 @@ function level3DVoxelPlainTiles()
     if (!level3DVoxelPlain)
     {
         // 16 by 16 tiles of 16 pixels, each a color of its own with a darker edge, so the blocks read as blocks
-        const context = createCanvasContext(256);
+        const context = createCanvasContext(256, 256, true);
         for (let i = 0; i < 256; ++i)
         {
             const x = i % 16 * 16, y = (i / 16 | 0) * 16, hue = i * .618 % 1;

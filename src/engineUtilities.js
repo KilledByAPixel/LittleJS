@@ -182,7 +182,8 @@ function saveText(text, filename='text', type='text/plain')
  *  - A browser with no OffscreenCanvas, Safari before 16.4, gets a canvas element that is not on the page
  *  @param {number} width - In pixels
  *  @param {number} [height] - In pixels, defaults to the width for a square
- *  @param {boolean} [willReadFrequently] - Keep it in software, faster when getImageData is called on it often
+ *  @param {boolean} [willReadFrequently] - Keep it in normal memory, faster when getImageData is called on it often, and
+ *    for a picture painted once and made a TextureInfo: the browser can wipe any other canvas when the GPU resets
  *  @return {OffscreenCanvasRenderingContext2D} An HTMLCanvasElement's context where there is no OffscreenCanvas, as
  *    in Safari before 16.4, which has the same drawing calls
  *  @memberof Utilities */

@@ -58,7 +58,7 @@ class TextureSheet
         /** @property {number} - Width and height of the sheet in pixels */
         this.size = size;
         /** @property {OffscreenCanvasRenderingContext2D} - 2d context for the canvas */
-        this.context = headlessMode ? undefined : createCanvasContext(size);
+        this.context = headlessMode ? undefined : createCanvasContext(size, size, true);
         /** @property {OffscreenCanvas} - Canvas holding the packed images */
         this.canvas = this.context?.canvas;
         /** @property {TextureInfo} - The texture info for this sheet */

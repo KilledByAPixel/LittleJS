@@ -31,7 +31,7 @@ let render3DSoftDotTexture;
 function render3DSoftDot()
 {
     if (render3DSoftDotTexture || !glContext || !canvasAvailable()) return render3DSoftDotTexture;
-    const size = 32, context = createCanvasContext(size);
+    const size = 32, context = createCanvasContext(size, size, true);
     const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
     for (const [stop, alpha] of [[0, 1], [.33, .9], [.67, .7], [1, 0]]) // the same falloff as a soft disc
         gradient.addColorStop(stop, 'rgba(255,255,255,' + alpha + ')');
@@ -60,7 +60,7 @@ function normalMapFromHeight(size, heightFunction, strength=1)
         textureInfo.size = vec2(width, height), textureInfo.sizeInverse = vec2(1 / width, 1 / height);
         return textureInfo;
     }
-    const context = createCanvasContext(width, height);
+    const context = createCanvasContext(width, height, true);
     const pixels = render3DNormalMapPixels(width, height, heightFunction, strength);
     context.putImageData(new ImageData(pixels, width, height), 0, 0);
     return new TextureInfo(context.canvas, true, true);
@@ -2739,7 +2739,7 @@ function render3DFlareTile(shape)
     if (!render3DFlareTiles)
     {
         if (headlessMode || !glContext || !canvasAvailable()) return;
-        const cell = 128, shapes = render3DFlareShapes, context = createCanvasContext(cell * shapes.length, cell);
+        const cell = 128, shapes = render3DFlareShapes, context = createCanvasContext(cell * shapes.length, cell, true);
         // each shape is how see-through it is from its middle out
         const alpha =
         {

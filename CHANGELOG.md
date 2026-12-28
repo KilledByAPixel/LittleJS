@@ -5,6 +5,9 @@ What changed in each release, newest first. Releases before 1.20.0 are on the
 
 ## Unreleased
 
+### Fixes
+- Images packed by `loadSprite`, `loadAtlas` and `loadTiles`, parallax layers, `normalMapFromHeight` maps, `loadCubeMap` faces and the engine's own glow, particle and lens flare textures come back after the GPU resets, where they came back blank: the browser wipes a canvas it keeps on the GPU. A game that paints its own pictures keeps them with `createCanvasContext(width, height, true)`
+
 ## 1.31.6 - 2026-12-26
 
 ### Fixes

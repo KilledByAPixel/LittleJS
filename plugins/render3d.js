@@ -2429,7 +2429,7 @@ async function loadCubeMap(sources)
     // from inside as its image shows
     const faces = [1, 0, 2, 3, 4, 5].map((i)=>
     {
-        const context = createCanvasContext(size);
+        const context = createCanvasContext(size, size, true);
         context.scale(-1, 1);
         context.drawImage(images[i], -size, 0);
         return context.canvas;

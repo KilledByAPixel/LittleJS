@@ -81,6 +81,9 @@ class ParallaxLayer extends CanvasLayer
         this.updateWebGL();
     }
 
+    // the browser can wipe the canvas along with the context, so the image is drawn again
+    onContextRestored() { this.redraw(); }
+
     // how much smaller it is drawn than its size, from the camera's zoom and how much of it the layer follows
     zoomFactor()
     { return this.zoomFollow < 1 && cameraScale > 0 ? (this.zoomScale / cameraScale) ** (1 - this.zoomFollow) : 1; }

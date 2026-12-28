@@ -2486,7 +2486,7 @@ function engineGlowTexture(falloff=1)
     const key = max(round(falloff * 10), 1) / 10;
     let texture = engineGlowTextures.get(key);
     if (texture || !glContext || !canvasAvailable()) return texture;
-    const size = 64, context = createCanvasContext(size), steps = 16;
+    const size = 64, context = createCanvasContext(size, size, true), steps = 16;
     const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
     for (let i = 0; i <= steps; ++i)
         gradient.addColorStop(i / steps, 'rgba(255,255,255,' + engineGlowAlpha(i / steps, key).toFixed(4) + ')');
