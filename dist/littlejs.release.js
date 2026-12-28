@@ -35,7 +35,7 @@ const engineName = 'LittleJS';
  *  @type {string}
  *  @default
  *  @memberof Engine */
-const engineVersion = '1.31.6';
+const engineVersion = '1.31.7';
 
 /** Frames per second to update
  *  @type {number}
@@ -2922,7 +2922,8 @@ function saveText(text, filename='text', type='text/plain')
  *  - A browser with no OffscreenCanvas, Safari before 16.4, gets a canvas element that is not on the page
  *  @param {number} width - In pixels
  *  @param {number} [height] - In pixels, defaults to the width for a square
- *  @param {boolean} [willReadFrequently] - Keep it in software, faster when getImageData is called on it often
+ *  @param {boolean} [willReadFrequently] - Keep it in normal memory, faster when getImageData is called on it often, and
+ *    for a picture painted once and made a TextureInfo: the browser can wipe any other canvas when the GPU resets
  *  @return {OffscreenCanvasRenderingContext2D} An HTMLCanvasElement's context where there is no OffscreenCanvas, as
  *    in Safari before 16.4, which has the same drawing calls
  *  @memberof Utilities */
@@ -7986,7 +7987,7 @@ function engineGlowTexture(falloff=1)
     const key = max(round(falloff * 10), 1) / 10;
     let texture = engineGlowTextures.get(key);
     if (texture || !glContext || !canvasAvailable()) return texture;
-    const size = 64, context = createCanvasContext(size), steps = 16;
+    const size = 64, context = createCanvasContext(size, size, true), steps = 16;
     const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
     for (let i = 0; i <= steps; ++i)
         gradient.addColorStop(i / steps, 'rgba(255,255,255,' + engineGlowAlpha(i / steps, key).toFixed(4) + ')');
@@ -24590,7 +24591,7 @@ class TextureSheet
         /** @property {number} - Width and height of the sheet in pixels */
         this.size = size;
         /** @property {OffscreenCanvasRenderingContext2D} - 2d context for the canvas */
-        this.context = headlessMode ? undefined : createCanvasContext(size);
+        this.context = headlessMode ? undefined : createCanvasContext(size, size, true);
         /** @property {OffscreenCanvas} - Canvas holding the packed images */
         this.canvas = this.context?.canvas;
         /** @property {TextureInfo} - The texture info for this sheet */
@@ -26147,6 +26148,9 @@ class ParallaxLayer extends CanvasLayer
         this.drawFunction(context, size, this);
         this.updateWebGL();
     }
+
+    // the browser can wipe the canvas along with the context, so the image is drawn again
+    onContextRestored() { this.redraw(); }
 
     // how much smaller it is drawn than its size, from the camera's zoom and how much of it the layer follows
     zoomFactor()
@@ -30858,7 +30862,7 @@ async function loadCubeMap(sources)
     // from inside as its image shows
     const faces = [1, 0, 2, 3, 4, 5].map((i)=>
     {
-        const context = createCanvasContext(size);
+        const context = createCanvasContext(size, size, true);
         context.scale(-1, 1);
         context.drawImage(images[i], -size, 0);
         return context.canvas;
@@ -35369,7 +35373,7 @@ let render3DSoftDotTexture;
 function render3DSoftDot()
 {
     if (render3DSoftDotTexture || !glContext || !canvasAvailable()) return render3DSoftDotTexture;
-    const size = 32, context = createCanvasContext(size);
+    const size = 32, context = createCanvasContext(size, size, true);
     const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
     for (const [stop, alpha] of [[0, 1], [.33, .9], [.67, .7], [1, 0]]) // the same falloff as a soft disc
         gradient.addColorStop(stop, 'rgba(255,255,255,' + alpha + ')');
@@ -35398,7 +35402,7 @@ function normalMapFromHeight(size, heightFunction, strength=1)
         textureInfo.size = vec2(width, height), textureInfo.sizeInverse = vec2(1 / width, 1 / height);
         return textureInfo;
     }
-    const context = createCanvasContext(width, height);
+    const context = createCanvasContext(width, height, true);
     const pixels = render3DNormalMapPixels(width, height, heightFunction, strength);
     context.putImageData(new ImageData(pixels, width, height), 0, 0);
     return new TextureInfo(context.canvas, true, true);
@@ -38077,7 +38081,7 @@ function render3DFlareTile(shape)
     if (!render3DFlareTiles)
     {
         if (headlessMode || !glContext || !canvasAvailable()) return;
-        const cell = 128, shapes = render3DFlareShapes, context = createCanvasContext(cell * shapes.length, cell);
+        const cell = 128, shapes = render3DFlareShapes, context = createCanvasContext(cell * shapes.length, cell, true);
         // each shape is how see-through it is from its middle out
         const alpha =
         {
@@ -39938,7 +39942,7 @@ function level3DVoxelPlainTiles()
     if (!level3DVoxelPlain)
     {
         // 16 by 16 tiles of 16 pixels, each a color of its own with a darker edge, so the blocks read as blocks
-        const context = createCanvasContext(256);
+        const context = createCanvasContext(256, 256, true);
         for (let i = 0; i < 256; ++i)
         {
             const x = i % 16 * 16, y = (i / 16 | 0) * 16, hue = i * .618 % 1;
@@ -40944,7 +40948,7 @@ function particleEffectShapeTile(name)
         if (headlessMode || !glContext || !canvasAvailable()) return;
         // drawn at 4 times 32 pixel cells, so a big soft shape stays smooth when textures are pixelated
         const cell = 32, r = 15, count = particleEffectShapes.length, res = 4;
-        const context = createCanvasContext(cell * count * res, cell * res);
+        const context = createCanvasContext(cell * count * res, cell * res, true);
         context.scale(res, res);
         context.fillStyle = context.strokeStyle = '#fff';
         const soft = (x, y, radius, alpha=(t)=> 1 - t)=>
@@ -42731,7 +42735,7 @@ let gltfWhiteTextureInfo;
 function gltfWhiteTexture()
 {
     if (gltfWhiteTextureInfo || !glContext || !canvasAvailable()) return gltfWhiteTextureInfo;
-    const context = createCanvasContext(1);
+    const context = createCanvasContext(1, 1, true);
     context.fillStyle = '#fff';
     context.fillRect(0, 0, 1, 1);
     return gltfWhiteTextureInfo = new TextureInfo(context.canvas);
