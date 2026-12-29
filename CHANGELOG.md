@@ -5,6 +5,8 @@ What changed in each release, newest first. Releases before 1.20.0 are on the
 
 ## Unreleased
 
+## 1.31.8 - 2026-12-28
+
 ### New Changes
 - `buildShaders(shaders, onProgress)` in 2D and `render3D.buildShaders(shaders, onProgress)` in 3D build a list of Shaders side by side while a game loads, so none hitches on its first draw and the page keeps running for a loading bar. After a lost context the Shaders that were in use are built side by side too
 

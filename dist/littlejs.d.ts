@@ -4599,6 +4599,16 @@ declare module "littlejsengine" {
      *  @return {WebGLProgram|undefined} - undefined with no WebGL
      *  @memberof WebGL */
     export function glCreateProgram(vsSource: string, fsSource: string): WebGLProgram | undefined;
+    /** Build the 2D programs of a list of Shaders side by side, instead of each on its first draw, so a game can do it
+     *  while it loads and nothing hitches in play; the page keeps running meanwhile. For 3D use render3D.buildShaders
+     *  - A draw with one that is still building waits for it
+     *  - A browser that can not tell when one is done (KHR_parallel_shader_compile) holds the page till all are
+     *  - A shader that does not build rejects the promise in a debug build
+     *  @param {Array<Shader>} shaders
+     *  @param {function(number): void} [onProgress] - Called with how much is done, 0 to 1
+     *  @return {Promise<void>} - Resolves when all are built, at once with no WebGL
+     *  @memberof WebGL */
+    export function buildShaders(shaders: Array<Shader>, onProgress?: (arg0: number) => void): Promise<void>;
     /** Create WebGL texture from an image and init the texture settings
      *  Restores the active texture when done
      *  @param {HTMLImageElement|HTMLCanvasElement|OffscreenCanvas|ImageBitmap} [image]
@@ -10864,6 +10874,8 @@ declare module "littlejsengine" {
         lightPositions: Float32Array;
         lightColors: Float32Array;
         lightCones: Float32Array;
+        /** @type {Array<Shader>} */
+        shadersLost: Array<Shader>;
         shadowLightIndex: number;
         shadowDepthBias: number;
         /** @type {WebGLBuffer|undefined} */
@@ -11085,6 +11097,15 @@ declare module "littlejsengine" {
         drawStripUnlit(points: Array<Vector3>, normals?: Vector3 | Vector3[], uvs?: Vector2 | Vector2[], colors?: Color | Color[], tileInfo?: TileInfo | TextureInfo): void;
         /** Draw the pending stream vertices as one strip with the state they were drawn under, called automatically when needed */
         flush(): void;
+        /** Build the 3D programs of a list of Shaders side by side, instead of each on its first draw, so a game can do it
+         *  while it loads and nothing hitches in play; the page keeps running meanwhile
+         *  - Turn shadows on first, so the shaders with vertex code get the program their shadows need too
+         *  - A draw with one that is still building waits for it
+         *  - A shader that does not build rejects the promise in a debug build
+         *  @param {Array<Shader>} shaders
+         *  @param {function(number): void} [onProgress] - Called with how much is done, 0 to 1
+         *  @return {Promise<void>} - Resolves when all are built, at once with no WebGL */
+        buildShaders(shaders: Array<Shader>, onProgress?: (arg0: number) => void): Promise<void>;
         /** Build a mesh once out of draw calls, instead of redrawing the shapes every frame
          *  - Call the same drawStrip, drawQuad and drawBox calls inside, and get a mesh back
          *  - Strips inside a bake ignore their tileInfo, the finished mesh picks the texture when it draws
