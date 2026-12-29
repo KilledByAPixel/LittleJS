@@ -1733,6 +1733,10 @@ class InstancedMesh3D extends EngineObject3D
         this.buffer = undefined;      // the GPU copy of matrixData
         /** @type {WebGLBuffer|undefined} */
         this.colorBuffer = undefined; // and of colorData
+        /** @type {WebGLVertexArrayObject|undefined} */
+        this.vao = undefined;         // the vertex array that draws them with the mesh
+        /** @type {WebGLBuffer|undefined} */
+        this.vaoMeshBuffer = undefined; // the mesh's buffer it was made with, another once the mesh uploads again
         this.bufferGeneration = -1;   // the context they were made under
         const uv = render3DGetTileUVs(tileInfo), matrices = this.matrixData, colors = this.colorData;
         this.uvRect = [uv.x, uv.y, uv.w, uv.h]; // the uv rect written for every instance
@@ -1963,6 +1967,7 @@ class InstancedMesh3D extends EngineObject3D
             gl.bindBuffer(gl.ARRAY_BUFFER, this.colorBuffer = gl.createBuffer());
             gl.bufferData(gl.ARRAY_BUFFER, this.colorData, gl.DYNAMIC_DRAW);
             this.dataBuffer = undefined; // made again below when there is data
+            this.vao = undefined;
         }
         else
         {
@@ -1985,6 +1990,7 @@ class InstancedMesh3D extends EngineObject3D
             {
                 gl.bindBuffer(gl.ARRAY_BUFFER, this.dataBuffer = gl.createBuffer());
                 gl.bufferData(gl.ARRAY_BUFFER, this.dataValues, gl.DYNAMIC_DRAW);
+                this.vaoMeshBuffer = undefined; // the vertex array takes it in below
             }
             else
             {
@@ -1998,13 +2004,20 @@ class InstancedMesh3D extends EngineObject3D
             this.dataDirtyStart = Infinity, this.dataDirtyEnd = 0;
         }
 
+        // the vertex array, made again when the mesh or a buffer is new
+        if (!this.vao || this.vaoMeshBuffer !== mesh.buffer)
+        {
+            this.vao && gl.deleteVertexArray(this.vao);
+            this.vao = render3DInstanceVAO(mesh, this.buffer, this.colorBuffer, this.dataBuffer);
+            this.vaoMeshBuffer = mesh.buffer;
+        }
+
         // one draw under the object's state, the mesh setting the culling as drawMesh does
         r.flush();
         render3DFlushBeforeOverlay(); // as in drawMesh, what was drawn before goes under it
         const cullBackFaces = r.cullBackFaces, tileInfo = this.tileInfo;
         r.cullBackFaces = !mesh.doubleSided;
-        render3DDrawInstanced(mesh, this.buffer, min(this.count, this.maxCount), render3DTextureOf(tileInfo), r,
-            this.colorBuffer, this.dataBuffer);
+        render3DDrawInstanced(mesh, this.vao, min(this.count, this.maxCount), render3DTextureOf(tileInfo), r);
         r.cullBackFaces = cullBackFaces;
     }
 
@@ -2016,8 +2029,9 @@ class InstancedMesh3D extends EngineObject3D
         {
             glContext?.deleteBuffer(this.buffer), glContext?.deleteBuffer(this.colorBuffer);
             this.dataBuffer && glContext?.deleteBuffer(this.dataBuffer);
+            this.vao && glContext?.deleteVertexArray(this.vao);
         }
-        this.buffer = this.colorBuffer = this.dataBuffer = undefined;
+        this.buffer = this.colorBuffer = this.dataBuffer = this.vao = this.vaoMeshBuffer = undefined;
         super.destroy(immediate);
     }
 }

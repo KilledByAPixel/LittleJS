@@ -345,7 +345,7 @@ test('GLTFModel.dispose frees every part mesh, the combined mesh and each textur
     const parts = [0, 1].map(i=> new GLTFPart('part ' + i, new Mesh().addTriangles([vec3(), vec3(1, 0, 0), vec3(0, 1, 0)], [0, 1, 2]), WHITE, texture, false));
     const model = new GLTFModel(parts);
     for (const mesh of [...parts.map(p=> p.mesh), model.mesh])
-        mesh.buffer = {}; // as if uploaded, dispose lets go of it
+        mesh.buffer = {}, mesh.gpu = {}; // as if uploaded, dispose lets go of it
     model.dispose();
     for (const mesh of [...parts.map(p=> p.mesh), model.mesh])
         assert.equal(mesh.buffer, undefined);

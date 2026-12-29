@@ -72,7 +72,7 @@ function drawnSet()
             key == 'vertexAttribPointer' ? (...a)=> calls.push(['attrib', names.get(bound), ...a.slice(0, 2), a[4], a[5]]) :
             ['bufferData', 'bufferSubData'].includes(key) ? (target, ...a)=> calls.push([key, names.get(bound), ...a.map((x)=> x?.length ?? x)]) :
             ()=> {} });
-        render3DMeshUpload = render3DSetDrawUniforms = render3DBindMesh = ()=> {};
+        render3DMeshUpload = render3DSetDrawUniforms = ()=> {};
         render3D.isRendering = true, render3D.program = {}, render3D.frustumCulling = false;
         var set = new InstancedMesh3D(buildBox(), 3);
         set.mesh.bufferCount = 36;
@@ -90,7 +90,7 @@ test('a draw uploads the matrices and the colors each to a buffer of its own, an
     assert.deepEqual(uploads.map((c)=> [c[0], c[2]]), [['bufferData', 48], ['bufferData', 24]], 'all of both, once');
     const matrixBuffer = uploads[0][1], colorBuffer = uploads[1][1];
     assert.notEqual(matrixBuffer, colorBuffer);
-    const attribs = first.filter((c)=> c[0] == 'attrib').map((c)=> c.slice(1));
+    const attribs = first.filter((c)=> c[0] == 'attrib' && c[1]).map((c)=> c.slice(1));
     assert.deepEqual(attribs, [[matrixBuffer, 4, 4, 64, 0], [matrixBuffer, 5, 4, 64, 16], [matrixBuffer, 6, 4, 64, 32],
         [matrixBuffer, 7, 4, 64, 48], [colorBuffer, 11, 4, 32, 0], [colorBuffer, 12, 4, 32, 16]]);
 

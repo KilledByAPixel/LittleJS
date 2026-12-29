@@ -86,22 +86,23 @@ test('a real change is still seen after the version moved', () =>
 // drawMesh into its batch with GL stood in: the flushes counted, or run on stubs with what they draw with recorded
 const drawMeshes = (body)=> run(`
     render3DSetObjectState();
-    const upload = render3DMeshUpload, drawInstanced = render3DDrawInstanced, gl = glContext;
+    const upload = render3DMeshUpload, drawInstanced = render3DDrawInstanced, drawNow = render3DDrawMeshNow, gl = glContext;
     const mesh = buildBox(), twoSided = buildBox(), m = buildMatrix(vec3()), flipped = buildMatrix(vec3(), undefined, vec3(-1, 1, 1));
     twoSided.doubleSided = true;
-    for (const x of [mesh, twoSided]) x.bufferCount = 36, x.radius = 1, x.buffer = {}; // as if uploaded
+    for (const x of [mesh, twoSided]) x.bufferCount = 36, x.radius = 1, x.buffer = {}, x.gpu = {vao: {}}; // as if uploaded
     render3DMeshUpload = ()=> {};
     const drawn = [];
-    render3DDrawInstanced = (mesh, buffer, count, textureInfo, state)=>
+    const draw = (mesh, count, state)=>
         drawn.push([mesh === twoSided ? 'twoSided' : 'box', count, state.cullBackFaces, state.mirrored]);
+    render3DDrawInstanced = (mesh, vao, count, textureInfo, state)=> draw(mesh, count, state);
+    render3DDrawMeshNow = (mesh, matrix, tileInfo, tint, uvRect, state)=> draw(mesh, 1, state); // a batch of one
     glContext = new Proxy({}, { get: ()=> ()=> {} });
-    render3D.instanceBuffers = [{}], render3D.instanceBufferIndex = 0;
     render3D.isRendering = true, render3D.program = {};
     render3D.camera.pos = vec3(0, 0, 10), render3D.updateMatrices(1); // the boxes in view, not culled
     try { ${body} }
     finally
     {
-        render3DMeshUpload = upload, render3DDrawInstanced = drawInstanced, glContext = gl;
+        render3DMeshUpload = upload, render3DDrawInstanced = drawInstanced, render3DDrawMeshNow = drawNow, glContext = gl;
         render3D.isRendering = false, render3D.program = undefined;
         render3D.instanceMeshes.length = 0, render3DSetObjectState();
     }`);

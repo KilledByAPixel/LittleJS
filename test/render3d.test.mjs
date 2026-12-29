@@ -2997,6 +2997,7 @@ test('a mesh from a lost context is let go instead of deleted', () =>
     // dispose only deletes a buffer the current context owns; the new context refuses the old ones
     const mesh = buildBox();
     mesh.buffer = {}; // stand in for a WebGLBuffer, headless has no real one
+    mesh.gpu = {generation: render3D.contextGeneration - 1};
     mesh.bufferCount = 4;
     mesh.contextGeneration = render3D.contextGeneration - 1; // uploaded before a context loss
     assert.doesNotThrow(()=> mesh.dispose());
@@ -3011,7 +3012,7 @@ test('setMesh frees the mesh it replaces, unless something else is still drawing
     const a = new EngineObject3D(vec3()), b = new EngineObject3D(vec3());
     const first = buildBox(), second = buildBox(), shared = buildBox();
     for (const m of [first, second, shared]) // stand in for uploaded meshes, headless has no GL
-        m.buffer = {}, m.bufferCount = 4, m.contextGeneration = render3D.contextGeneration;
+        m.buffer = {}, m.gpu = {}, m.bufferCount = 4, m.contextGeneration = render3D.contextGeneration;
 
     // a mesh only this object draws is let go
     a.setMesh(first);

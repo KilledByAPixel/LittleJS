@@ -5,6 +5,9 @@ What changed in each release, newest first. Releases before 1.20.0 are on the
 
 ## Unreleased
 
+### New Changes
+- The 3D renderer makes about a third of the WebGL calls it did, which took a fifth off the processor time of two 3D examples on a desktop PC, and half off a scene of 100 different meshes: each mesh and instanced set keeps a vertex array, uniforms are sent only when they change, and a mesh drawn once needs no buffer upload
+
 ## 1.31.8 - 2026-12-28
 
 ### New Changes

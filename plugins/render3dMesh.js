@@ -138,21 +138,30 @@ function render3DFlipWinding(mesh)
 
 ///////////////////////////////////////////////////////////////////////////////
 
-// frees the GPU buffer of a mesh that is garbage collected without dispose, some time after it goes; it holds the
-// buffer and its context, never the mesh, or the mesh could not be collected, and dispose unregisters the mesh
+// frees what a mesh has on the GPU when it is garbage collected without dispose, some time after it goes; it holds the
+// mesh's gpu record, never the mesh, or the mesh could not be collected, and dispose unregisters the mesh
 const render3DMeshBuffers = typeof FinalizationRegistry == 'undefined' ? undefined :
-    /* @__PURE__ */ new FinalizationRegistry(({buffer, indexBuffer, generation})=>
-    {
-        if (generation !== render3D?.contextGeneration || !glContext) return;
-        glContext.deleteBuffer(buffer);
-        glContext.deleteBuffer(indexBuffer);
-    });
+    /* @__PURE__ */ new FinalizationRegistry(render3DMeshFree);
+
+// free a mesh's gpu record: its buffers and vertex arrays, those of its batches too when it had any; what belonged to a
+// context that was lost is gone with it, and the new context refuses to delete it
+function render3DMeshFree(gpu)
+{
+    const gl = glContext;
+    if (gpu.generation !== render3D?.contextGeneration || !gl) return;
+    gl.deleteVertexArray(gpu.vao);
+    gl.deleteBuffer(gpu.buffer);
+    gl.deleteBuffer(gpu.indexBuffer);
+    if (!gpu.instanceVao) return;
+    gl.deleteVertexArray(gpu.instanceVao);
+    gl.deleteBuffer(gpu.instanceBuffer);
+}
 
 // what a mesh given its vertex data with setVertexData says when asked to read or edit its points
 const RENDER3D_VERTEX_DATA_MESH = 'a mesh given its vertex data has no points for ';
 
-// make a mesh's GPU buffers from its packed vertices and its index list, already in the order the pass draws, and
-// keep what a draw, a lost context and the collection of the mesh need
+// make a mesh's GPU buffers from its packed vertices and its index list, already in the order the pass draws, with the
+// vertex array that draws them, and keep what a draw, a lost context and the collection of the mesh need
 function render3DMeshSetBuffers(mesh, data, indices, wide)
 {
     const gl = glContext;
@@ -161,13 +170,18 @@ function render3DMeshSetBuffers(mesh, data, indices, wide)
     mesh.bufferCount = indices.length;
     mesh.indexType = wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
     mesh.dirty = mesh.vertexDataPacked = false;
-    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffer);
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao); // first, since the index buffer is bound into whichever is in use
+    render3DBindVertexBuffer(mesh.buffer, true);
     gl.bufferData(gl.ARRAY_BUFFER, data, mesh.dynamicDraw && !mesh.vertexData ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indexBuffer);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
     mesh.contextGeneration = render3D.contextGeneration;
-    const buffers = {buffer: mesh.buffer, indexBuffer: mesh.indexBuffer, generation: mesh.contextGeneration};
-    render3DMeshBuffers?.register(mesh, buffers, mesh);
+    mesh.gpu = {vao, buffer: mesh.buffer, indexBuffer: mesh.indexBuffer, generation: mesh.contextGeneration,
+        instanceVao: undefined, instanceBuffer: undefined}; // the last two made by its first batch
+    render3DMeshBuffers?.register(mesh, mesh.gpu, mesh);
+    // back to the one in use, the 3D pass's or the 2D batch's
+    gl.bindVertexArray(render3D.isRendering ? render3D.vao : glPolyMode ? glPolyVAO : glInstancedVAO);
     gl.bindBuffer(gl.ARRAY_BUFFER, glArrayBuffer); // the engine's 2D batch writes through this binding
 }
 
@@ -276,6 +290,9 @@ class Mesh
         /** @property {WebGLBuffer|undefined} - GPU index buffer, the triangles, created by upload
          *  @type {WebGLBuffer|undefined} */
         this.indexBuffer = undefined;
+        /** @type {{vao: WebGLVertexArrayObject, buffer: WebGLBuffer, indexBuffer: WebGLBuffer, generation: number,
+         *  instanceVao: WebGLVertexArrayObject|undefined, instanceBuffer: WebGLBuffer|undefined}|undefined} */
+        this.gpu = undefined; // all it has on the GPU, to draw it and to free it
         /** @property {number} - Indices in the GPU index buffer, three per triangle */
         this.bufferCount = 0;
         this.indexType = 0; // gl.UNSIGNED_SHORT, or UNSIGNED_INT past 65535 vertices
@@ -910,10 +927,8 @@ class Mesh
     {
         if (!this.buffer) return;
         render3DMeshBuffers?.unregister(this); // freed here, so not again when the mesh is collected
-        // a buffer from a context that was lost is gone with it, and the new context refuses to delete it
-        if (this.contextGeneration === render3D?.contextGeneration)
-            glContext?.deleteBuffer(this.buffer), glContext?.deleteBuffer(this.indexBuffer);
-        this.buffer = this.indexBuffer = undefined;
+        render3DMeshFree(this.gpu);
+        this.gpu = this.buffer = this.indexBuffer = undefined;
         this.bufferCount = 0;
     }
 }
