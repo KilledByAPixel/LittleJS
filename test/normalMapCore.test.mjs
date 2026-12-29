@@ -24,7 +24,7 @@ test('glSetTexture binds the override in place of the texture asked for, while i
 test('a Shader with noTint ends without the color step, others keep it', () =>
 {
     const { run } = loadEngine();
-    run(`var source; glCreateProgram = (vs, fs)=> (source = fs, {});
+    run(`var source; glProgramStart = (vs, fs)=> (source = fs, {});
         var code = 'void mainImage(out vec4 c, vec2 uv){c=vec4(1);}';`);
     const plain = run(`var tinted = new Shader(code); glShaderProgram(tinted); source`);
     assert.ok(plain.includes('c=t*d+e'), 'a Shader keeps the color step');

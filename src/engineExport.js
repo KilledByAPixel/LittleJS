@@ -350,6 +350,7 @@ export
     glSetTextureWrap,
     glCompileShader,
     glCreateProgram,
+    buildShaders,
     glCreateTexture,
     glDeleteTexture,
     glSetTextureData,

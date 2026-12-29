@@ -14,7 +14,7 @@ smokeRun(async ()=>
     setEngineManualStep(true);
     setCanvasFixedSize(vec2(64));
     setCanvasClearColor(rgb(0, 0, 0));
-    let texture, restoredLayer, scrolled;
+    let texture, restoredLayer, scrolled, shader;
     await engineInit(()=>
     {
         // a canvas layer is told when the context comes back, so a game can draw into it again
@@ -32,15 +32,22 @@ smokeRun(async ()=>
         context.fillStyle = '#0f0';
         context.fillRect(0, 0, 8, 8);
         texture = new TextureInfo(canvas);
+        shader = new Shader('void mainImage(out vec4 c, vec2 uv) { c = vec4(1, 0, 1, 1); }');
 
         new Render3DPlugin;
         const box = new EngineObject3D(vec3(), buildBox(), undefined, rgb(0, 0, 1));
         box.scale3D = vec3(2);
         box.emissive = 1;
+        const shaded = new EngineObject3D(vec3(3, 3, 0), buildBox(), undefined, WHITE);
+        shaded.emissive = 1;
+        shaded.shader = shader;
     }, ()=> {}, ()=> {}, ()=>
     {
         drawRect(vec2(-24, 24), vec2(8), rgb(1, 0, 0));
         drawTile(vec2(24, 24), vec2(8), new TileInfo(vec2(), vec2(8), texture));
+        setShader(shader);
+        drawTile(vec2(24, -24), vec2(8), new TileInfo(vec2(), vec2(8), texture));
+        setShader();
     }, ()=> {});
 
     const drawsAll = (when)=>
@@ -48,9 +55,11 @@ smokeRun(async ()=>
         checkPixel('a rectangle draws ' + when, .125, .875, [255, 0, 0, 255]);
         checkPixel('a texture draws ' + when, .875, .875, [0, 255, 0, 255]);
         checkPixel('a 3D object draws ' + when, .5, .5, [0, 0, 255, 255]);
+        checkPixel('a Shader draws ' + when, .875, .125, [255, 0, 255, 255]);
     };
     engineStep();
     drawsAll('at first');
+    const programs = [shader.program, shader.program3D];
 
     const lose = glContext.getExtension('WEBGL_lose_context');
     check('the context can be lost on purpose', !!lose);
@@ -72,6 +81,8 @@ smokeRun(async ()=>
     lose.restoreContext();
     await restored;
     await new Promise((resolve)=> setTimeout(resolve)); // the engine's own handler is through
+    check('the Shaders in use are building again before anything draws', shader.program && shader.program3D &&
+        shader.program !== programs[0] && shader.program3D !== programs[1]);
     engineStep(2);
     drawsAll('after the context came back');
     check('a canvas layer is told the context came back', !!restoredLayer);

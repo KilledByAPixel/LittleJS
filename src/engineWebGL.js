@@ -48,6 +48,8 @@ let glAntialias = true;
 // WebGL internal variables not exposed to documentation
 let glMipmappedTextures = new WeakSet, glMipmapsUntilTarget = new WeakSet, glMipmapsStale = new Set, glPremultipliedTextures = new WeakSet, glShaderPremultiplied, glEnableBeforeLoss = true, glShader, glPolyShader, glPolyMode, glAdditive, glBatchAdditive, glActiveTexture, glArrayBuffer, glGeometryBuffer, glPositionData, glColorData, glBatchCount, glTextureInfos = new Set, glInstancedVAO, glPolyVAO, glFramebuffer, glRenderTarget, glShaderObjects = [], glCustomShader, glBatchShader, glProgramCustom, glTransform, glRenderTargetSaved, glUniformLocations = new WeakMap, glCanBeEnabled = true, glDeviceFailed = false;
 let glFailedPrograms = new WeakSet; // programs that did not build in a release build, which nothing draws with
+let glPendingPrograms = new WeakMap; // programs started and not finished yet, each with its two shaders
+let glShadersLost = []; // the Shaders that had a 2D program when the context was lost
 // ANDed onto every packed color as a draw is queued; the light system's shadow pass sets 0xff000000
 // to draw everything black with its alpha kept (rgbaInt packs alpha in the top byte)
 let glColorMask = -1;
@@ -152,7 +154,9 @@ function glInit(rootElement)
         for (const info of glTextureInfos)
             info.glTexture = undefined;
         glActiveTexture = undefined;
-        // every Shader compiles again on its next draw, and the first flush after restore picks its program again
+        // every Shader compiles again when the context is back, and the first flush after picks its program again
+        glPendingPrograms = new WeakMap;
+        glShadersLost = glShaderObjects.filter((shader)=> shader.program);
         for (const shader of glShaderObjects)
             shader.program = undefined;
         glBatchShader = undefined;
@@ -176,6 +180,9 @@ function glInit(rootElement)
         glMipmapsStale.clear();
         glPremultipliedTextures = new WeakSet; // the tile layers draw into their new textures again below
         initWebGL();
+        // the Shaders that were in use build side by side, those let go of since stay so
+        for (const shader of glShadersLost)
+            glShaderObjects.includes(shader) && glShaderStart(shader);
         for (const info of glTextureInfos)
             info.glTexture = glCreateTexture(info.image, info.wrap, info.pixelated);
         pluginList.forEach(plugin=>plugin.glContextRestored?.());
@@ -488,32 +495,81 @@ function glCompileShader(source, type)
  *  @return {WebGLProgram|undefined} - undefined with no WebGL
  *  @memberof WebGL */
 function glCreateProgram(vsSource, fsSource)
+{ return glContext && glProgramFinish(glProgramStart(vsSource, fsSource)); }
+
+// start building a program and ask nothing about it, since any question waits for the browser to be done with it:
+// several started before the first is finished build side by side
+function glProgramStart(vsSource, fsSource)
 {
-    if (!glContext) return;
-
-    // build the program
-    const program = glContext.createProgram();
-    const vertexShader = glCompileShader(vsSource, glContext.VERTEX_SHADER);
-    const fragmentShader = glCompileShader(fsSource, glContext.FRAGMENT_SHADER);
-    glContext.attachShader(program, vertexShader);
-    glContext.attachShader(program, fragmentShader);
-    glContext.linkProgram(program);
-
-    // check for errors in every build, as a driver may refuse what another takes: a debug build throws, a release
-    // one says why once and marks the program, which the engine's draws then do without
-    if (!glContext.getProgramParameter(program, glContext.LINK_STATUS))
+    const gl = glContext, program = gl.createProgram();
+    glPendingPrograms.set(program, [[vsSource, gl.VERTEX_SHADER], [fsSource, gl.FRAGMENT_SHADER]].map(([source, type])=>
     {
-        const log = glContext.getProgramInfoLog(program) + '\n' +
-            glContext.getShaderInfoLog(vertexShader) + glContext.getShaderInfoLog(fragmentShader);
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        gl.attachShader(program, shader);
+        return shader;
+    }));
+    gl.linkProgram(program);
+    return program;
+}
+
+// finish a program that was started, waiting for it when it is not done, before anything uses it; does nothing to one
+// already finished
+function glProgramFinish(program)
+{
+    const gl = glContext, shaders = glPendingPrograms.get(program);
+    if (!shaders) return program;
+
+    // check for errors in every build, as a driver may refuse what another takes: a debug build throws, each time it
+    // is asked for, a release one says why once and marks the program, which the engine's draws then do without
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost())
+    {
+        const log = gl.getProgramInfoLog(program) + '\n' + shaders.map((shader)=> gl.getShaderInfoLog(shader)).join('');
         if (debug)
             throw log;
         console.error('LittleJS: a shader failed to build\n' + log);
         glFailedPrograms.add(program);
     }
     // the shaders live on in the program, deleted they go with it, so one made again leaves none behind
-    glContext.deleteShader(vertexShader);
-    glContext.deleteShader(fragmentShader);
+    glPendingPrograms.delete(program);
+    shaders.forEach((shader)=> gl.deleteShader(shader));
     return program;
+}
+
+// finish programs that were started as each is done, with the page running meanwhile; one a draw finished first, or
+// that was let go of, counts as done, and a lost context ends the wait, since its programs are gone
+async function glProgramsFinish(programs, onProgress)
+{
+    const gl = glContext, parallel = gl.getExtension('KHR_parallel_shader_compile');
+    for (let waiting = programs; ;)
+    {
+        // without the extension there is no asking whether one is done, so all are waited for at once: frames drawn
+        // in between would only make it longer
+        const count = waiting.length;
+        for (const program of waiting)
+            glPendingPrograms.has(program) && (!parallel ||
+                gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) && glProgramFinish(program);
+        waiting = waiting.filter((program)=> glPendingPrograms.has(program));
+        waiting.length < count && onProgress?.(1 - waiting.length / programs.length);
+        if (!waiting.length || gl.isContextLost()) return;
+        await new Promise((resolve)=> setTimeout(resolve, 4));
+    }
+}
+
+/** Build the 2D programs of a list of Shaders side by side, instead of each on its first draw, so a game can do it
+ *  while it loads and nothing hitches in play; the page keeps running meanwhile. For 3D use render3D.buildShaders
+ *  - A draw with one that is still building waits for it
+ *  - A browser that can not tell when one is done (KHR_parallel_shader_compile) holds the page till all are
+ *  - A shader that does not build rejects the promise in a debug build
+ *  @param {Array<Shader>} shaders
+ *  @param {function(number): void} [onProgress] - Called with how much is done, 0 to 1
+ *  @return {Promise<void>} - Resolves when all are built, at once with no WebGL
+ *  @memberof WebGL */
+async function buildShaders(shaders, onProgress)
+{
+    if (glEnable && glContext)
+        await glProgramsFinish(shaders.map(glShaderStart), onProgress);
 }
 
 // a uniform location, looked up once per program, a null one too, for a uniform the compiler left out
@@ -524,13 +580,20 @@ function glUniformLocation(program, name)
     return name in cache ? cache[name] : cache[name] = glContext.getUniformLocation(program, name);
 }
 
-// a Shader's 2D program, compiled the first time a batch needs it: the snippet's mainImage gives the surface
-// color, then the sprite's color and additive color apply as the engine's own fragment shader does
+// a Shader's 2D program, compiled the first time a batch needs it, or the engine's own when it did not build
 function glShaderProgram(shader)
+{
+    const program = glProgramFinish(glShaderStart(shader));
+    return glFailedPrograms.has(program) ? glShader : program;
+}
+
+// a Shader's 2D program, started when it has none: the snippet's mainImage gives the surface color, then the sprite's
+// color and additive color apply as the engine's own fragment shader does
+function glShaderStart(shader)
 {
     ASSERT(!!shader.fragmentCode, 'a Shader of vertex code alone is for 3D, 2D draws need its mainImage');
     shader.program || glShaderTrack(shader);
-    const program = shader.program ||= glCreateProgram(gl_VERTEX_SOURCE,
+    return shader.program ||= glProgramStart(gl_VERTEX_SOURCE,
         '#version 300 es\n' +
         'precision highp float;' +
         'uniform sampler2D iChannel0;' + // the texture
@@ -547,7 +610,6 @@ function glShaderProgram(shader)
             gl_FRAGMENT_TINT_SOURCE) + '}\n' + // a define needs its own line
         '#define localUV l\n' +
         shader.fragmentCode + '\n');
-    return glFailedPrograms.has(program) ? glShader : program;
 }
 
 // the GLSL type of a Shader uniform's value, or undefined for one that can not be a uniform; a vector or matrix is
@@ -623,7 +685,7 @@ function glShaderDispose(shader)
     i < 0 || glShaderObjects.splice(i, 1);
     if (glContext && !headlessMode)
         for (const program of [shader.program, shader.program3D, shader.shadowProgram3D])
-            program && glContext.deleteProgram(program);
+            program && (glPendingPrograms.delete(program), glContext.deleteProgram(program));
     shader.program = shader.program3D = shader.shadowProgram3D = undefined;
 }
 

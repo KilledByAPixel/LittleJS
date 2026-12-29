@@ -227,7 +227,7 @@ test('the engine\'s main comes before a game\'s shader code in 2D, 3D and the po
     const { run } = loadEngine({}, 'setHeadlessMode(true);');
     const snippet = '#define d vec4(0)\nvoid mainImage(out vec4 c, vec2 uv) { c = vec4(1); }';
     const sources = {
-        '2D': run(`(()=> { let source; glCreateProgram = (v, f)=> (source = f, {}); glContext = {};
+        '2D': run(`(()=> { let source; glProgramStart = (v, f)=> (source = f, {}); glContext = {};
             glShaderProgram(new Shader(${JSON.stringify(snippet)})); return source; })()`),
         '3D': run(`render3DFragmentSource(${JSON.stringify(snippet)})`),
         'post process': run(`postProcessFragmentSource(${JSON.stringify(snippet)})`),

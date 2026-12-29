@@ -824,6 +824,8 @@ class Render3DPlugin
         this.lightPositions = new Float32Array(RENDER3D_MAX_LIGHTS * 4); // Light3D uniforms, filled each pass
         this.lightColors = new Float32Array(RENDER3D_MAX_LIGHTS * 4);
         this.lightCones = new Float32Array(RENDER3D_MAX_LIGHTS * 4); // each light's cone, see render3DLightCone
+        /** @type {Array<Shader>} */
+        this.shadersLost = [];       // the Shaders that had a program when the context was lost
         this.shadowLightIndex = -1;  // which of the lights sent casts the shadows, -1 for the sun
         this.shadowDepthBias = 0;    // the bias as the shadow lookup takes it, set with the shadow matrix
 
@@ -1282,6 +1284,20 @@ class Render3DPlugin
         ++drawCount;
         primitiveCount += this.streamCount;
         this.streamCount = 0;
+    }
+
+    /** Build the 3D programs of a list of Shaders side by side, instead of each on its first draw, so a game can do it
+     *  while it loads and nothing hitches in play; the page keeps running meanwhile
+     *  - Turn shadows on first, so the shaders with vertex code get the program their shadows need too
+     *  - A draw with one that is still building waits for it
+     *  - A shader that does not build rejects the promise in a debug build
+     *  @param {Array<Shader>} shaders
+     *  @param {function(number): void} [onProgress] - Called with how much is done, 0 to 1
+     *  @return {Promise<void>} - Resolves when all are built, at once with no WebGL */
+    async buildShaders(shaders, onProgress)
+    {
+        if (glEnable && this.program)
+            await glProgramsFinish(render3DStartShaders(shaders), onProgress);
     }
 
     /** Build a mesh once out of draw calls, instead of redrawing the shapes every frame
@@ -2085,19 +2101,25 @@ function render3DFragmentSource(fragmentCode, declarations='')
         (fragmentCode ? '\n' + RENDER3D_SNIPPET_NAMES + declarations + fragmentCode + '\n' : '');
 }
 
-// a Shader's 3D program, compiled the first time a draw needs it
+// a Shader's 3D program, compiled the first time a draw needs it, or the plugin's own when it did not build
 function render3DShaderProgram(shader)
+{
+    const program = glProgramFinish(render3DShaderStart(shader));
+    return glFailedPrograms.has(program) ? render3D.program : program;
+}
+
+// a Shader's 3D program, started when it has none
+function render3DShaderStart(shader)
 {
     ASSERT(shader instanceof Shader, 'render3D.shader must be a Shader, not the snippet itself');
     shader.program3D || glShaderTrack(shader); // one let go of and drawn again is kept for a lost context again
     // its own uniforms, declared in the stages that use them, and an instance's data when it reads it
-    const program = shader.program3D ||= glCreateProgram(
+    return shader.program3D ||= glProgramStart(
         render3DInstanceDataVertex(render3DVertexSource(shader.vertexCode,
             glUniformDeclarations(shader, shader.vertexCode)),
             render3DUsesInstanceData(shader.fragmentCode + ' ' + shader.vertexCode), true),
         render3DInstanceDataFragment(render3DFragmentSource(shader.fragmentCode,
             glUniformDeclarations(shader, shader.fragmentCode)), render3DUsesInstanceData(shader.fragmentCode)));
-    return glFailedPrograms.has(program) ? render3D.program : program; // one that did not build draws as with none
 }
 
 // whether a snippet reads an instance's data, the four numbers an InstancedMesh3D's setDataAt gives each instance;
@@ -2151,11 +2173,25 @@ function render3DShadowProgram(shader)
 {
     const r = render3D;
     if (!shader?.vertexCode) return r.shadowShader;
+    const program = glProgramFinish(render3DShadowStart(shader));
+    return glFailedPrograms.has(program) ? r.shadowShader : program; // one that did not build casts as with none
+}
+
+// the depth program of a Shader with vertex code, started when it has none
+function render3DShadowStart(shader)
+{
     shader.shadowProgram3D || glShaderTrack(shader);
-    const program = shader.shadowProgram3D ||= glCreateProgram(render3DInstanceDataVertex(
+    return shader.shadowProgram3D ||= glProgramStart(render3DInstanceDataVertex(
         render3DShadowVertexSource(shader.vertexCode, glUniformDeclarations(shader, shader.vertexCode)),
         render3DUsesInstanceData(shader.vertexCode), false), RENDER3D_SHADOW_FRAGMENT_SOURCE);
-    return glFailedPrograms.has(program) ? r.shadowShader : program; // one that did not build casts as with none
+}
+
+// start every program a list of Shaders draws with in 3D, the depth ones when something is drawn with them
+function render3DStartShaders(shaders)
+{
+    const r = render3D, depth = r.shadows || r.depthTexture;
+    return shaders.flatMap((shader)=>
+        [render3DShaderStart(shader), ...(depth && shader.vertexCode ? [render3DShadowStart(shader)] : [])]);
 }
 
 // a uniform's place in the depth program in use
@@ -2645,8 +2681,9 @@ function render3DContextLost()
     r.program = r.currentProgram = r.shadowShader = r.shadowProgram = r.vao = r.streamBuffer = r.whiteTexture = undefined;
     r.skyBoxProgram = r.skyBoxVao = r.captureFramebuffer = r.captureDepth = undefined;
     r.captureDepthSize = 0;
+    r.shadersLost = glShaderObjects.filter((shader)=> shader.program3D);
     for (const shader of glShaderObjects)
-        shader.program3D = shader.shadowProgram3D = undefined; // compiled again by the next draw
+        shader.program3D = shader.shadowProgram3D = undefined; // compiled again when the context is back
     r.lightCount = 0;
     r.instanceBuffers = [];
     r.samplers = new Map;
@@ -2662,6 +2699,8 @@ function render3DContextLost()
 
 function render3DContextRestored()
 {
+    // the Shaders that were in use build side by side, along with the plugin's own; those let go of since stay so
+    glEnable && render3DStartShaders(render3D.shadersLost.filter((shader)=> glShaderObjects.includes(shader)));
     render3DInitGL();
 }
 

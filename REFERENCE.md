@@ -362,6 +362,9 @@ shader.noTint = false             // 2D: write mainImage's color as it is with t
 shader.dispose()                  // frees its programs and takes it off the engine's list, which keeps every Shader
                                   // for a lost context; for one made each time a scene starts; drawn again it
                                   // compiles again, so let go of only one nothing draws with
+await buildShaders(shaders, onProgress) // while loading, build the 2D programs of a list of Shaders side by side
+                                  // instead of each on its first draw, which hitches; the page keeps running, and
+                                  // onProgress gets 0 to 1; render3D.buildShaders does it for 3D
 // names in the snippet: iChannel0 the texture, iTime, iResolution, localUV 0 to 1 across the sprite or the mesh uv,
 // premultipliedTexture true for a render target or a smooth image (tilesPixelated false), whose rgb and alpha
 // change together;
@@ -1881,6 +1884,8 @@ render3D.drawStrip(points, normals, uvs, colors, tileInfo) // a raw triangle str
                                                            // value or one per point
 render3D.drawStripUnlit(points, normals, uvs, colors, tileInfo) // same with lighting off
 render3D.flush()                                          // draw what is pending, automatic when needed
+await render3D.buildShaders(shaders, onProgress)            // build the 3D programs of a list of Shaders while loading, side
+                                                          // by side, so none hitches on its first draw; turn shadows on first
 render3D.bake(()=> { ...draws... })                       // returns the strips drawn inside as a Mesh
 
 // Debug primitives - like debugRect and friends, drawn on top of the scene in debug builds; debugClear clears them too
