@@ -10865,10 +10865,14 @@ declare module "littlejsengine" {
         uniforms: WeakMap<WebGLProgram, {
             [x: string]: WebGLUniformLocation | null;
         }>;
-        /** @type {Object<string, Array<number>>} */
+        /** @type {Object<string, Array<number>|Float64Array>} */
         uniformValues: {
-            [x: string]: Array<number>;
+            [x: string]: Array<number> | Float64Array;
         };
+        /** @type {WeakMap<WebGLProgram, Object<string, Array<number>|Float64Array>>} */
+        programValues: WeakMap<WebGLProgram, {
+            [x: string]: Array<number> | Float64Array;
+        }>;
         shadowMapDrawn: boolean;
         passIsDefault: boolean;
         lightPositions: Float32Array;
@@ -10880,9 +10884,6 @@ declare module "littlejsengine" {
         shadowDepthBias: number;
         /** @type {WebGLBuffer|undefined} */
         streamBuffer: WebGLBuffer | undefined;
-        /** @type {Array<WebGLBuffer>} */
-        instanceBuffers: Array<WebGLBuffer>;
-        instanceBufferIndex: number;
         /** @type {Array<Mesh>} */
         instanceMeshes: Array<Mesh>;
         /** @type {Array<Array<number>>} */
@@ -11581,6 +11582,16 @@ declare module "littlejsengine" {
         /** @property {WebGLBuffer|undefined} - GPU index buffer, the triangles, created by upload
          *  @type {WebGLBuffer|undefined} */
         indexBuffer: WebGLBuffer | undefined;
+        /** @type {{vao: WebGLVertexArrayObject, buffer: WebGLBuffer, indexBuffer: WebGLBuffer, generation: number,
+         *  instanceVao: WebGLVertexArrayObject|undefined, instanceBuffer: WebGLBuffer|undefined}|undefined} */
+        gpu: {
+            vao: WebGLVertexArrayObject;
+            buffer: WebGLBuffer;
+            indexBuffer: WebGLBuffer;
+            generation: number;
+            instanceVao: WebGLVertexArrayObject | undefined;
+            instanceBuffer: WebGLBuffer | undefined;
+        } | undefined;
         /** @property {number} - Indices in the GPU index buffer, three per triangle */
         bufferCount: number;
         indexType: number;
@@ -11884,6 +11895,10 @@ declare module "littlejsengine" {
         buffer: WebGLBuffer | null | undefined;
         /** @type {WebGLBuffer|undefined} */
         colorBuffer: WebGLBuffer | undefined;
+        /** @type {WebGLVertexArrayObject|undefined} */
+        vao: WebGLVertexArrayObject | undefined;
+        /** @type {WebGLBuffer|undefined} */
+        vaoMeshBuffer: WebGLBuffer | undefined;
         bufferGeneration: number;
         uvRect: number[];
         /** Place an instance by its position, rotation and scale, what buildMatrix takes, written straight in with no

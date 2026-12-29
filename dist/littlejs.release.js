@@ -35,7 +35,7 @@ const engineName = 'LittleJS';
  *  @type {string}
  *  @default
  *  @memberof Engine */
-const engineVersion = '1.31.8';
+const engineVersion = '1.31.9';
 
 /** Frames per second to update
  *  @type {number}
@@ -28891,6 +28891,10 @@ function render3DInstanceSlot(mesh, textureInfo, mirrored, billboard=false)
     return k;
 }
 
+// the matrix, tint and uv rect of a batch of one, filled in from its instance data as it draws
+const render3DOneMatrix = /* @__PURE__ */ new Matrix4, render3DOneTint = /* @__PURE__ */ new Color;
+const render3DOneUVRect = {x:0, y:0, w:1, h:1};
+
 // draw the pending batches, or just one mesh's, each as a single instanced call
 function render3DFlushInstances(only)
 {
@@ -28901,17 +28905,31 @@ function render3DFlushInstances(only)
         mesh.instanceCount = 0;
         if (!count || !mesh.buffer) continue;
 
-        // the per instance values on top of the constant attributes, then the mesh under them
-        // a ring of buffers with fresh storage each time, so the driver never waits for a draw still reading one
-        const buffers = r.instanceBuffers, buffer = buffers[r.instanceBufferIndex = (r.instanceBufferIndex + 1) % buffers.length];
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-        gl.bufferData(gl.ARRAY_BUFFER, mesh.instanceData, gl.DYNAMIC_DRAW, 0, count * RENDER3D_INSTANCE_FLOATS);
         const state = mesh.instanceState;
         if (mesh.instanceMirrored !== undefined) // a drawMesh or drawBillboard batch: culled by its mesh, wound by its matrices
             state.cullBackFaces = !mesh.doubleSided, state.mirrored = mesh.instanceMirrored;
         // a batch of sprites or particles, round from where each pixel is on its quad
         mesh.instanceBillboard && render3DBillboardState(state, state.roundLighting ? 2 : 1);
-        try { render3DDrawInstanced(mesh, buffer, count, mesh.instanceTextureInfo, state); }
+        try
+        {
+            if (count === 1)
+            {
+                // a batch of one draws as any other mesh, its values constant attributes, with no buffer to fill
+                const d = mesh.instanceData, tint = render3DOneTint, uv = render3DOneUVRect;
+                render3DOneMatrix.m = d;
+                tint.r = d[16], tint.g = d[17], tint.b = d[18], tint.a = d[19];
+                uv.x = d[20], uv.y = d[21], uv.w = d[22], uv.h = d[23];
+                render3DDrawMeshNow(mesh, render3DOneMatrix, mesh.instanceTextureInfo, tint, uv, state);
+                continue;
+            }
+            // the mesh's own buffer for them, given fresh storage each time, so the driver never waits for a draw
+            // still reading it
+            const gpu = mesh.gpu;
+            gpu.instanceVao ||= render3DInstanceVAO(mesh, gpu.instanceBuffer = gl.createBuffer());
+            gl.bindBuffer(gl.ARRAY_BUFFER, gpu.instanceBuffer);
+            gl.bufferData(gl.ARRAY_BUFFER, mesh.instanceData, gl.DYNAMIC_DRAW, 0, count * RENDER3D_INSTANCE_FLOATS);
+            render3DDrawInstanced(mesh, gpu.instanceVao, count, mesh.instanceTextureInfo, state);
+        }
         finally { render3DBillboardMode = 0; } // the next draws are surfaces, even after one that threw
     }
     if (!only)
@@ -28923,54 +28941,65 @@ function render3DFlushInstances(only)
     }
 }
 
-// draw a mesh count times from a buffer that holds the per instance values, under a draw state
-// the arrays are turned on with their instance divisor for this one call and both are turned off after: a single
-// draw reads these slots as constant attributes, and in Firefox a draw that reads a constant through a slot whose
+// make the vertex array of a mesh drawn many times: its vertices and triangles, and the per instance values from a
+// buffer with their divisor; colorBuffer holds the tint and uv rect apart from the matrices, as an InstancedMesh3D
+// keeps them, and dataBuffer each instance's data, on slot 8
+// the divisors live in these vertex arrays alone: in Firefox a plain draw that reads a constant through a slot whose
 // divisor is set leaves the next batch on that slot reading the wrong values
-// colorBuffer holds the tint and uv rect apart from the matrices, as an InstancedMesh3D keeps them
-function render3DDrawInstanced(mesh, buffer, count, textureInfo, state, colorBuffer, dataBuffer)
+function render3DInstanceVAO(mesh, buffer, colorBuffer, dataBuffer)
 {
-    const gl = glContext, matrixBytes = RENDER3D_MATRIX_FLOATS * 4;
-    for (const [location, size, offset] of RENDER3D_INSTANCE_ATTRIBS)
+    const gl = glContext, vao = gl.createVertexArray(), matrixBytes = RENDER3D_MATRIX_FLOATS * 4;
+    gl.bindVertexArray(vao);
+    render3DBindVertexBuffer(mesh.buffer, true);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indexBuffer);
+    const attribute = (location, size, stride, offset, from)=>
     {
-        const inColors = colorBuffer && offset >= matrixBytes;
-        const stride = !colorBuffer ? RENDER3D_INSTANCE_BYTES : inColors ? RENDER3D_COLOR_FLOATS * 4 : matrixBytes;
-        gl.bindBuffer(gl.ARRAY_BUFFER, inColors ? colorBuffer : buffer);
-        gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, inColors ? offset - matrixBytes : offset);
+        gl.bindBuffer(gl.ARRAY_BUFFER, from);
+        gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset);
         gl.enableVertexAttribArray(location);
         gl.vertexAttribDivisor(location, 1);
-    }
-    if (dataBuffer)
-    {
-        // each instance's data on slot 8, its divisor only while its array is on, as for the others
-        gl.bindBuffer(gl.ARRAY_BUFFER, dataBuffer);
-        gl.vertexAttribPointer(8, 4, gl.FLOAT, false, 16, 0);
-        gl.enableVertexAttribArray(8);
-        gl.vertexAttribDivisor(8, 1);
-    }
-    try
-    {
-        render3DSetDrawUniforms(RENDER3D_IDENTITY, textureInfo, WHITE, RENDER3D_FULL_UV_RECT, state);
-        render3DBindMesh(mesh);
-        gl.drawElementsInstanced(gl.TRIANGLES, mesh.bufferCount, mesh.indexType, 0, count);
-    }
-    finally
-    {
-        // off even when the uniforms throw, a debug assert or a shader that fails to compile, or the next plain
-        // draws read these slots through their divisors
-        for (const [location] of RENDER3D_INSTANCE_ATTRIBS)
-        {
-            gl.disableVertexAttribArray(location);
-            gl.vertexAttribDivisor(location, 0);
-        }
-        if (dataBuffer)
-        {
-            gl.disableVertexAttribArray(8);
-            gl.vertexAttribDivisor(8, 0);
-        }
-    }
+    };
+    for (const [location, size, offset] of RENDER3D_INSTANCE_ATTRIBS)
+        if (!colorBuffer)
+            attribute(location, size, RENDER3D_INSTANCE_BYTES, offset, buffer);
+        else if (offset < matrixBytes)
+            attribute(location, size, matrixBytes, offset, buffer);
+        else
+            attribute(location, size, RENDER3D_COLOR_FLOATS * 4, offset - matrixBytes, colorBuffer);
+    dataBuffer && attribute(8, 4, 16, 0, dataBuffer);
+    gl.bindVertexArray(render3D.vao);
+    return vao;
+}
+
+// draw a mesh count times with a vertex array that holds the per instance values, under a draw state
+function render3DDrawInstanced(mesh, vao, count, textureInfo, state)
+{
+    const gl = glContext;
+    render3DSetDrawUniforms(undefined, textureInfo, WHITE, RENDER3D_FULL_UV_RECT, state);
+    gl.bindVertexArray(vao);
+    gl.drawElementsInstanced(gl.TRIANGLES, mesh.bufferCount, mesh.indexType, 0, count);
+    gl.bindVertexArray(render3D.vao);
     ++drawCount;
     primitiveCount += mesh.bufferCount / 3 * count;
+}
+
+// draw a mesh once, now, under a draw state
+/** @param {Mesh} mesh
+ *  @param {Matrix4} matrix
+ *  @param {TileInfo|TextureInfo|undefined} tileInfo
+ *  @param {Color} tint
+ *  @param {{x: number, y: number, w: number, h: number}} [uvRect]
+ *  @param {Render3DPlugin|Render3DBatchState} [state] */
+function render3DDrawMeshNow(mesh, matrix, tileInfo, tint, uvRect, state)
+{
+    const gl = glContext;
+    render3DSetDrawUniforms(matrix, tileInfo, tint, uvRect, state);
+    gl.bindVertexArray(mesh.gpu.vao);
+    gl.drawElements(gl.TRIANGLES, mesh.bufferCount, mesh.indexType, 0);
+    // the shared one back, so a vertex buffer or pointer a game sets itself does not land in this mesh's
+    gl.bindVertexArray(render3D.vao);
+    ++drawCount;
+    primitiveCount += mesh.bufferCount / 3;
 }
 
 // forget the pending batches, for a frame that threw or a lost context
@@ -29312,8 +29341,10 @@ class Render3DPlugin
                                                               // older one uploads again
         /** @type {WeakMap<WebGLProgram, Object<string, WebGLUniformLocation|null>>} */
         this.uniforms = new WeakMap; // uniform locations by program, weak so a freed one goes with it
-        /** @type {Object<string, Array<number>>} */
-        this.uniformValues = {};     // last values sent for the cached vec4 uniforms
+        /** @type {Object<string, Array<number>|Float64Array>} */
+        this.uniformValues = {};     // last values sent to the program in use
+        /** @type {WeakMap<WebGLProgram, Object<string, Array<number>|Float64Array>>} */
+        this.programValues = new WeakMap; // and to every program, which keeps them while another draws
         this.shadowMapDrawn = false; // the shadow map is drawn by the first pass of the frame
         this.passIsDefault = true;   // the running pass is the default layer, the only one shadowed
         this.lightPositions = new Float32Array(RENDER3D_MAX_LIGHTS * 4); // Light3D uniforms, filled each pass
@@ -29327,9 +29358,6 @@ class Render3DPlugin
         // the stream of immediate mode draws
         /** @type {WebGLBuffer|undefined} */
         this.streamBuffer = undefined;
-        /** @type {Array<WebGLBuffer>} */
-        this.instanceBuffers = [];       // the per instance values of the batches being drawn, used in turn
-        this.instanceBufferIndex = 0;
         /** @type {Array<Mesh>} */
         this.instanceMeshes = [];        // meshes with a batch pending this stage
         /** @type {Array<Array<number>>} */
@@ -29691,11 +29719,7 @@ class Render3DPlugin
             this.mirrored = render3DMirrors(matrix);
             this.flush();
             render3DFlushBeforeOverlay();
-            render3DSetDrawUniforms(matrix, tileInfo, color);
-            render3DBindMesh(mesh);
-            glContext.drawElements(glContext.TRIANGLES, mesh.bufferCount, mesh.indexType, 0);
-            ++drawCount;
-            primitiveCount += mesh.bufferCount / 3;
+            render3DDrawMeshNow(mesh, matrix, tileInfo, color);
             this.cullBackFaces = cullBackFaces, this.mirrored = mirrored;
         }
     }
@@ -30708,37 +30732,39 @@ function render3DUseShadowProgram(program)
     gl.uniform1i(render3DUniform('tex', program), 0);
 }
 
-// make a program current for the pass and send it the pass uniforms: the matrices, the camera and the lights,
-// plus the time and canvas size for a Shader's program; the per draw uniform cache starts over
+// make a program current for the pass and send it the pass uniforms that changed since it last had them: the matrices,
+// the camera and the lights, plus the time and canvas size for a Shader's program
 function render3DUseProgram(program)
 {
     const gl = glContext, r = render3D;
     gl.useProgram(r.currentProgram = program);
-    r.uniformValues = {};
-    gl.uniformMatrix4fv(render3DUniform('viewProj'), false, r.viewProjection.m);
-    gl.uniformMatrix4fv(render3DUniform('lightViewProj'), false, r.shadowMatrix.m);
-    gl.uniform1i(render3DUniform('tex'), 0);
-    gl.uniform1i(render3DUniform('shadowMap'), 1);
-    gl.uniform1i(render3DUniform('normalTex'), 2);
-    gl.uniform1i(render3DUniform('emissiveTex'), 3);
-    gl.uniform1i(render3DUniform('gelTex'), 4);
-    gl.uniform1i(render3DUniform('envMap'), 5);
-    gl.uniform4fv(render3DUniform('gelAxes'), r.gelAxes);
+    let values = r.programValues.get(program);
+    values || r.programValues.set(program, values = {});
+    r.uniformValues = values;
+    render3DUniformMatrix('viewProj', r.viewProjection.m);
+    render3DUniformMatrix('lightViewProj', r.shadowMatrix.m);
+    render3DUniform1i('tex', 0);
+    render3DUniform1i('shadowMap', 1);
+    render3DUniform1i('normalTex', 2);
+    render3DUniform1i('emissiveTex', 3);
+    render3DUniform1i('gelTex', 4);
+    render3DUniform1i('envMap', 5);
+    render3DUniform4fv('gelAxes', r.gelAxes);
     const c = r.camera.pos, d = r.cameraForward;
-    gl.uniform3f(render3DUniform('cameraPos'), c.x, c.y, c.z);
-    gl.uniform3f(render3DUniform('cameraDir'), d.x, d.y, d.z);
-    gl.uniform1i(render3DUniform('extraLightCount'), r.lightCount);
+    render3DUniform3f('cameraPos', c.x, c.y, c.z);
+    render3DUniform3f('cameraDir', d.x, d.y, d.z);
+    render3DUniform1i('extraLightCount', r.lightCount);
     if (r.lightCount)
     {
-        gl.uniform4fv(render3DUniform('extraLights'), r.lightPositions, 0, r.lightCount * 4);
-        gl.uniform4fv(render3DUniform('extraLightColors'), r.lightColors, 0, r.lightCount * 4);
-        gl.uniform4fv(render3DUniform('extraLightCones'), r.lightCones, 0, r.lightCount * 4);
+        render3DUniform4fv('extraLights', r.lightPositions, r.lightCount * 4);
+        render3DUniform4fv('extraLightColors', r.lightColors, r.lightCount * 4);
+        render3DUniform4fv('extraLightCones', r.lightCones, r.lightCount * 4);
     }
     if (program !== r.program)
     {
-        gl.uniform1f(render3DUniform('iTime'), time);
+        render3DUniformChanged('iTime', time) && gl.uniform1f(render3DUniform('iTime'), time);
         const face = r.capturingCube?.size; // in a capture the face is the screen
-        gl.uniform3f(render3DUniform('iResolution'), face || glCanvas.width, face || glCanvas.height, 1);
+        render3DUniform3f('iResolution', face || glCanvas.width, face || glCanvas.height, 1);
     }
 }
 
@@ -30751,7 +30777,6 @@ function render3DFreeGL(r)
     r.shadowShader && gl.deleteProgram(r.shadowShader);
     r.vao && gl.deleteVertexArray(r.vao);
     r.streamBuffer && gl.deleteBuffer(r.streamBuffer);
-    for (const buffer of r.instanceBuffers) gl.deleteBuffer(buffer);
     glDeleteTexture(r.whiteTexture); // the engine made it, and lets go of it
     for (const sampler of r.samplers?.values() ?? []) gl.deleteSampler(sampler);
     r.shadowTexture && gl.deleteTexture(r.shadowTexture);
@@ -30778,6 +30803,7 @@ function render3DInitGL()
     glFlush(); // a pending 2D batch draws now, while the engine's own buffer, vertex array and program are bound
     r.uniforms = new WeakMap;
     r.uniformValues = {};
+    r.programValues = new WeakMap;
     render3DShadowCut = undefined; // the shadow shader is new too
     r.attribValues = []; // a fresh context has its own attribute defaults, so nothing sent before it counts
     gl.vertexAttrib4f(8, 0, 0, 0, 0); // an instance's data, zeros for every draw that is not of a set with data
@@ -30797,8 +30823,7 @@ function render3DInitGL()
         return;
     }
 
-    // the vertex array object with the attributes enabled once, pointers are set per buffer by render3DBindVertexBuffer
-    // the per instance attributes get their divisor only while a batch has them on, see render3DDrawInstanced
+    // the vertex array of the stream, with the attributes enabled once; each mesh has its own, made by its upload
     r.vao = gl.createVertexArray();
     gl.bindVertexArray(r.vao);
     for (const [location] of RENDER3D_ATTRIBS)
@@ -30809,7 +30834,6 @@ function render3DInitGL()
     gl.bindBuffer(gl.ARRAY_BUFFER, r.streamBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, r.streamData.byteLength, gl.DYNAMIC_DRAW);
     r.streamCount = 0;
-    r.instanceBuffers = [gl.createBuffer(), gl.createBuffer(), gl.createBuffer()];
 
     // white texture for untextured draws, and a one texel shadow map that keeps the shadow sampler valid until shadows
     // are on
@@ -31180,7 +31204,6 @@ function render3DContextLost()
     for (const shader of glShaderObjects)
         shader.program3D = shader.shadowProgram3D = undefined; // compiled again when the context is back
     r.lightCount = 0;
-    r.instanceBuffers = [];
     r.samplers = new Map;
     r.samplerKey = undefined;
     render3DClearInstances();
@@ -31212,11 +31235,10 @@ function render3DUniform(name, program=render3D.currentProgram)
 // the model matrix, the tint and the uv rect as constant attributes for one draw
 function render3DDrawAttribs(m, tint, uvRect)
 {
-    const gl = glContext;
-    gl.vertexAttrib4f(4, m[0], m[1], m[2], m[3]);
-    gl.vertexAttrib4f(5, m[4], m[5], m[6], m[7]);
-    gl.vertexAttrib4f(6, m[8], m[9], m[10], m[11]);
-    gl.vertexAttrib4f(7, m[12], m[13], m[14], m[15]);
+    render3DAttrib4f(4, m[0], m[1], m[2], m[3]);
+    render3DAttrib4f(5, m[4], m[5], m[6], m[7]);
+    render3DAttrib4f(6, m[8], m[9], m[10], m[11]);
+    render3DAttrib4f(7, m[12], m[13], m[14], m[15]);
     render3DAttrib4f(11, tint.r, tint.g, tint.b, tint.a);
     render3DAttrib4f(12, uvRect.x, uvRect.y, uvRect.w, uvRect.h);
 }
@@ -31367,15 +31389,38 @@ function render3DBindMap(unit, map, state)
     render3DBindTexture(map, state, unit);
 }
 
-// send a vec4 uniform of the main shader only when its value changed since the last send
-function render3DUniform4f(name, x, y, z, w)
+// whether a uniform of the program in use has another value than it was last sent, which it is about to be
+function render3DUniformChanged(name, x, y=0, z=0, w=0)
 {
     const values = render3D.uniformValues, last = values[name] ||= [NaN, NaN, NaN, NaN]; // kept, not made per draw
     if (last[0] === x && last[1] === y && last[2] === z && last[3] === w)
-        return;
+        return false;
     last[0] = x, last[1] = y, last[2] = z, last[3] = w;
-    glContext.uniform4f(render3DUniform(name), x, y, z, w);
+    return true;
 }
+
+// the same for the first count numbers of a list
+function render3DUniformListChanged(name, list, count=list.length)
+{
+    const values = render3D.uniformValues;
+    let last = values[name], changed = false;
+    if (last?.length !== count)
+        last = values[name] = new Float64Array(count).fill(NaN);
+    for (let i = 0; i < count; ++i)
+        if (last[i] !== list[i])
+            last[i] = list[i], changed = true;
+    return changed;
+}
+
+// send a uniform of the program in use only when its value changed since it was last sent
+function render3DUniform4f(name, x, y, z, w)
+{ render3DUniformChanged(name, x, y, z, w) && glContext.uniform4f(render3DUniform(name), x, y, z, w); }
+function render3DUniform3f(name, x, y, z)
+{ render3DUniformChanged(name, x, y, z) && glContext.uniform3f(render3DUniform(name), x, y, z); }
+function render3DUniform4fv(name, list, count=list.length)
+{ render3DUniformListChanged(name, list, count) && glContext.uniform4fv(render3DUniform(name), list, 0, count); }
+function render3DUniformMatrix(name, m)
+{ render3DUniformListChanged(name, m) && glContext.uniformMatrix4fv(render3DUniform(name), false, m); }
 
 // send an int uniform of the main shader only when its value changed since the last send
 function render3DUniform1i(name, x)
@@ -31387,20 +31432,16 @@ function render3DUniform1i(name, x)
     glContext.uniform1i(render3DUniform(name), x);
 }
 
-// bind a vertex buffer and point the attributes at it
-function render3DBindVertexBuffer(buffer)
+// bind a vertex buffer and point the attributes of the vertex array in use at it, turned on too for a new one
+function render3DBindVertexBuffer(buffer, enable=false)
 {
     const gl = glContext;
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     for (const a of RENDER3D_ATTRIBS)
+    {
+        enable && gl.enableVertexAttribArray(a[0]);
         gl.vertexAttribPointer(a[0], a[1], a[2], a[3], RENDER3D_VERTEX_BYTES, a[4]);
-}
-
-// a mesh's vertices and its triangle indices, ready for drawElements
-function render3DBindMesh(mesh)
-{
-    render3DBindVertexBuffer(mesh.buffer);
-    glContext.bindBuffer(glContext.ELEMENT_ARRAY_BUFFER, mesh.indexBuffer);
+    }
 }
 
 // the texture a draw samples: a tile's texture, a TextureInfo as it is, or undefined for white
@@ -31448,7 +31489,8 @@ function render3DGetTileUVs(tileInfo)
 // and the depth shader's cut
 // tileInfo may be a TileInfo, a TextureInfo, or undefined for the white texture
 // state is the plugin's current fields, or the captured state of a stream batch
-/** @param {Matrix4} matrix
+// no matrix for an instanced draw, which has the matrix, tint and uv rect of each instance
+/** @param {Matrix4|undefined} matrix
  *  @param {TileInfo|TextureInfo|undefined} tileInfo
  *  @param {Color} tint
  *  @param {{x: number, y: number, w: number, h: number}} [uvRect]
@@ -31457,9 +31499,8 @@ function render3DSetDrawUniforms(matrix, tileInfo, tint, uvRect, state=render3D)
 {
     const gl = glContext, r = render3D;
 
-    // the per draw values are constant vertex attributes, a batch turns on a per instance array over them
-    uvRect ||= render3DGetTileUVs(tileInfo);
-    render3DDrawAttribs(matrix.m, tint, uvRect);
+    // the per draw values are constant vertex attributes, a batch has a per instance array in their place
+    matrix && render3DDrawAttribs(matrix.m, tint, uvRect || render3DGetTileUVs(tileInfo));
     render3DBindTexture(tileInfo, state);
     if (r.shadowPass)
     {
@@ -32096,21 +32137,30 @@ function render3DFlipWinding(mesh)
 
 ///////////////////////////////////////////////////////////////////////////////
 
-// frees the GPU buffer of a mesh that is garbage collected without dispose, some time after it goes; it holds the
-// buffer and its context, never the mesh, or the mesh could not be collected, and dispose unregisters the mesh
+// frees what a mesh has on the GPU when it is garbage collected without dispose, some time after it goes; it holds the
+// mesh's gpu record, never the mesh, or the mesh could not be collected, and dispose unregisters the mesh
 const render3DMeshBuffers = typeof FinalizationRegistry == 'undefined' ? undefined :
-    /* @__PURE__ */ new FinalizationRegistry(({buffer, indexBuffer, generation})=>
-    {
-        if (generation !== render3D?.contextGeneration || !glContext) return;
-        glContext.deleteBuffer(buffer);
-        glContext.deleteBuffer(indexBuffer);
-    });
+    /* @__PURE__ */ new FinalizationRegistry(render3DMeshFree);
+
+// free a mesh's gpu record: its buffers and vertex arrays, those of its batches too when it had any; what belonged to a
+// context that was lost is gone with it, and the new context refuses to delete it
+function render3DMeshFree(gpu)
+{
+    const gl = glContext;
+    if (gpu.generation !== render3D?.contextGeneration || !gl) return;
+    gl.deleteVertexArray(gpu.vao);
+    gl.deleteBuffer(gpu.buffer);
+    gl.deleteBuffer(gpu.indexBuffer);
+    if (!gpu.instanceVao) return;
+    gl.deleteVertexArray(gpu.instanceVao);
+    gl.deleteBuffer(gpu.instanceBuffer);
+}
 
 // what a mesh given its vertex data with setVertexData says when asked to read or edit its points
 const RENDER3D_VERTEX_DATA_MESH = 'a mesh given its vertex data has no points for ';
 
-// make a mesh's GPU buffers from its packed vertices and its index list, already in the order the pass draws, and
-// keep what a draw, a lost context and the collection of the mesh need
+// make a mesh's GPU buffers from its packed vertices and its index list, already in the order the pass draws, with the
+// vertex array that draws them, and keep what a draw, a lost context and the collection of the mesh need
 function render3DMeshSetBuffers(mesh, data, indices, wide)
 {
     const gl = glContext;
@@ -32119,13 +32169,18 @@ function render3DMeshSetBuffers(mesh, data, indices, wide)
     mesh.bufferCount = indices.length;
     mesh.indexType = wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
     mesh.dirty = mesh.vertexDataPacked = false;
-    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffer);
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao); // first, since the index buffer is bound into whichever is in use
+    render3DBindVertexBuffer(mesh.buffer, true);
     gl.bufferData(gl.ARRAY_BUFFER, data, mesh.dynamicDraw && !mesh.vertexData ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indexBuffer);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
     mesh.contextGeneration = render3D.contextGeneration;
-    const buffers = {buffer: mesh.buffer, indexBuffer: mesh.indexBuffer, generation: mesh.contextGeneration};
-    render3DMeshBuffers?.register(mesh, buffers, mesh);
+    mesh.gpu = {vao, buffer: mesh.buffer, indexBuffer: mesh.indexBuffer, generation: mesh.contextGeneration,
+        instanceVao: undefined, instanceBuffer: undefined}; // the last two made by its first batch
+    render3DMeshBuffers?.register(mesh, mesh.gpu, mesh);
+    // back to the one in use, the 3D pass's or the 2D batch's
+    gl.bindVertexArray(render3D.isRendering ? render3D.vao : glPolyMode ? glPolyVAO : glInstancedVAO);
     gl.bindBuffer(gl.ARRAY_BUFFER, glArrayBuffer); // the engine's 2D batch writes through this binding
 }
 
@@ -32234,6 +32289,9 @@ class Mesh
         /** @property {WebGLBuffer|undefined} - GPU index buffer, the triangles, created by upload
          *  @type {WebGLBuffer|undefined} */
         this.indexBuffer = undefined;
+        /** @type {{vao: WebGLVertexArrayObject, buffer: WebGLBuffer, indexBuffer: WebGLBuffer, generation: number,
+         *  instanceVao: WebGLVertexArrayObject|undefined, instanceBuffer: WebGLBuffer|undefined}|undefined} */
+        this.gpu = undefined; // all it has on the GPU, to draw it and to free it
         /** @property {number} - Indices in the GPU index buffer, three per triangle */
         this.bufferCount = 0;
         this.indexType = 0; // gl.UNSIGNED_SHORT, or UNSIGNED_INT past 65535 vertices
@@ -32868,10 +32926,8 @@ class Mesh
     {
         if (!this.buffer) return;
         render3DMeshBuffers?.unregister(this); // freed here, so not again when the mesh is collected
-        // a buffer from a context that was lost is gone with it, and the new context refuses to delete it
-        if (this.contextGeneration === render3D?.contextGeneration)
-            glContext?.deleteBuffer(this.buffer), glContext?.deleteBuffer(this.indexBuffer);
-        this.buffer = this.indexBuffer = undefined;
+        render3DMeshFree(this.gpu);
+        this.gpu = this.buffer = this.indexBuffer = undefined;
         this.bufferCount = 0;
     }
 }
@@ -35002,6 +35058,10 @@ class InstancedMesh3D extends EngineObject3D
         this.buffer = undefined;      // the GPU copy of matrixData
         /** @type {WebGLBuffer|undefined} */
         this.colorBuffer = undefined; // and of colorData
+        /** @type {WebGLVertexArrayObject|undefined} */
+        this.vao = undefined;         // the vertex array that draws them with the mesh
+        /** @type {WebGLBuffer|undefined} */
+        this.vaoMeshBuffer = undefined; // the mesh's buffer it was made with, another once the mesh uploads again
         this.bufferGeneration = -1;   // the context they were made under
         const uv = render3DGetTileUVs(tileInfo), matrices = this.matrixData, colors = this.colorData;
         this.uvRect = [uv.x, uv.y, uv.w, uv.h]; // the uv rect written for every instance
@@ -35232,6 +35292,7 @@ class InstancedMesh3D extends EngineObject3D
             gl.bindBuffer(gl.ARRAY_BUFFER, this.colorBuffer = gl.createBuffer());
             gl.bufferData(gl.ARRAY_BUFFER, this.colorData, gl.DYNAMIC_DRAW);
             this.dataBuffer = undefined; // made again below when there is data
+            this.vao = undefined;
         }
         else
         {
@@ -35254,6 +35315,7 @@ class InstancedMesh3D extends EngineObject3D
             {
                 gl.bindBuffer(gl.ARRAY_BUFFER, this.dataBuffer = gl.createBuffer());
                 gl.bufferData(gl.ARRAY_BUFFER, this.dataValues, gl.DYNAMIC_DRAW);
+                this.vaoMeshBuffer = undefined; // the vertex array takes it in below
             }
             else
             {
@@ -35267,13 +35329,20 @@ class InstancedMesh3D extends EngineObject3D
             this.dataDirtyStart = Infinity, this.dataDirtyEnd = 0;
         }
 
+        // the vertex array, made again when the mesh or a buffer is new
+        if (!this.vao || this.vaoMeshBuffer !== mesh.buffer)
+        {
+            this.vao && gl.deleteVertexArray(this.vao);
+            this.vao = render3DInstanceVAO(mesh, this.buffer, this.colorBuffer, this.dataBuffer);
+            this.vaoMeshBuffer = mesh.buffer;
+        }
+
         // one draw under the object's state, the mesh setting the culling as drawMesh does
         r.flush();
         render3DFlushBeforeOverlay(); // as in drawMesh, what was drawn before goes under it
         const cullBackFaces = r.cullBackFaces, tileInfo = this.tileInfo;
         r.cullBackFaces = !mesh.doubleSided;
-        render3DDrawInstanced(mesh, this.buffer, min(this.count, this.maxCount), render3DTextureOf(tileInfo), r,
-            this.colorBuffer, this.dataBuffer);
+        render3DDrawInstanced(mesh, this.vao, min(this.count, this.maxCount), render3DTextureOf(tileInfo), r);
         r.cullBackFaces = cullBackFaces;
     }
 
@@ -35285,8 +35354,9 @@ class InstancedMesh3D extends EngineObject3D
         {
             glContext?.deleteBuffer(this.buffer), glContext?.deleteBuffer(this.colorBuffer);
             this.dataBuffer && glContext?.deleteBuffer(this.dataBuffer);
+            this.vao && glContext?.deleteVertexArray(this.vao);
         }
-        this.buffer = this.colorBuffer = this.dataBuffer = undefined;
+        this.buffer = this.colorBuffer = this.dataBuffer = this.vao = this.vaoMeshBuffer = undefined;
         super.destroy(immediate);
     }
 }
