@@ -360,6 +360,10 @@ new Shader(fragmentCode, vertexCode) // 3D: vertexCode defines void mainVertex(i
 obj.shader = shader               // any EngineObject or EngineObject3D; draws that share a Shader share a batch
 shader.noTint = false             // 2D: write mainImage's color as it is with the draw's alpha, no tint, for data
                                   // like normals; set before it first draws
+shader.cutout = true              // 3D: an opaque draw drops the pixels with an alpha below half, for holes (a fence,
+                                  // leaves, a dissolve); set it to false on a surface with none (ground, walls, a
+                                  // solid character), which looks the same and draws faster on phones; set before it
+                                  // first draws; blended draws fade by alpha either way
 shader.dispose()                  // frees its programs and takes it off the engine's list, which keeps every Shader
                                   // for a lost context; for one made each time a scene starts; drawn again it
                                   // compiles again, so let go of only one nothing draws with
@@ -1463,6 +1467,8 @@ raycastBox(ray, pos, size, rotation)           // distance t to the box, or unde
   after new Render3DPlugin to make lights glow, see the render3dGlow demo
 - Opaque draws drop texels under half alpha, so cut out art like a fence or a leafy tree works and its shadow matches;
   see through draws blend instead, set obj.transparent for a sprite that fades
+- A shader that may drop pixels is slower on phones, even when it drops none. An opaque draw with no texture, and every
+  blended one, uses a shader that can not, on its own; a game's own Shader says so with shader.cutout = false
 - A texture comes before its tint like drawTile, except where per vertex colors are part of the geometry (drawStrip,
   drawRibbon)
 - Y is up and -Z is forward, so the ground is the XZ plane: 2D input maps to it as vec3(move.x, 0, -move.y), forward for

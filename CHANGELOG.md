@@ -8,6 +8,8 @@ What changed in each release, newest first. Releases before 1.20.0 are on the
 ### New Changes
 - `setSoundLoadTimeout(seconds)` limits how long startup waits for each sound file, so one that is slow or never answers does not keep the game on the loading screen; it goes on loading and plays once it is in. Off by default
 - `playMusic` on a sound whose file is still loading starts the music once it is in, unless it is stopped or paused first, where it did nothing. With `new Sound()` and `loadSound('song.mp3')`, which startup does not wait for, a game starts without its song and the song joins in; the FAQ shows how
+- 3D draws faster on phones: an opaque draw with no texture, and every blended one, uses a shader that never drops pixels, so the graphics chip can skip hidden ones. A scene of 2,500 trees and rocks took 16% less time a frame on an iPhone SE, with the same picture and nothing to change in a game. It is one more shader to build when `Render3DPlugin` is made, about 40 milliseconds on a desktop PC
+- `shader.cutout = false` does the same for a 3D `Shader` of the game's own whose surface has no holes, 11% less in that scene; the FAQ has a new answer on making a 3D game faster on phones
 
 ## 1.31.9 - 2026-12-29
 

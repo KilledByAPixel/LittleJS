@@ -35,6 +35,7 @@ If you don't find an answer here, feel free to ask the community or check the do
 - [How do I add lights and shadows to a 2D game?](#how-do-i-add-lights-and-shadows-to-a-2d-game)
 - [Can I make a 3D game with LittleJS?](#can-i-make-a-3d-game-with-littlejs)
 - [How do I move the 3D camera myself?](#how-do-i-move-the-3d-camera-myself)
+- [How do I make a 3D game faster on phones?](#how-do-i-make-a-3d-game-faster-on-phones)
 - [How do I bring a model and its materials in from Blender?](#how-do-i-bring-a-model-and-its-materials-in-from-blender)
 - [How do I use post-processing shaders?](#how-do-i-use-post-processing-shaders)
 - [How do I play sounds in LittleJS?](#how-do-i-play-sounds-in-littlejs)
@@ -718,6 +719,36 @@ render3D.camera.follow(lookPoint, vec3(0, 9, 16), .1);
 ```
 
 `CameraControl3D`, `FirstPersonCamera3D` and `ThirdPersonCamera3D` are ready-made cameras that set `render3D.camera` every frame, after your update. To move the camera yourself, do not make one of them, or destroy it, or it overwrites what you set. The [3D First Person](https://killedbyapixel.github.io/LittleJS/examples/?example=3D%20First%20Person) and [3D Third Person](https://killedbyapixel.github.io/LittleJS/examples/?example=3D%20Third%20Person) examples use them, and the [3D Dodge Game](https://killedbyapixel.github.io/LittleJS/examples/?example=3D%20Dodge%20Game) uses `follow`.
+
+### How do I make a 3D game faster on phones?
+
+On a phone the graphics chip is often what is slow, and its work is mostly the number of pixels and what each one costs. In the order to try:
+
+- **Fewer see-through layers.** Smoke, water, glows and other `transparent` or `additive` things cost every pixel they cover once for each layer, while the chip can skip most of what solid things hide. Use fewer and smaller ones.
+- **Say which of your Shaders have no holes.** A 3D `Shader` can cut holes by giving an alpha below half, and a phone's chip works on hidden pixels when a shader might do that, even if it never does. For a Shader that covers its whole surface, set `cutout` to false:
+
+```javascript
+const groundShader = new Shader(`
+void mainImage(out vec4 c, vec2 uv)
+{
+    c = vec4(.2, .5 + .1*sin(worldPos.x), .2, 1.);
+}`);
+groundShader.cutout = false; // no holes, before it first draws
+```
+
+| The surface | `cutout` |
+|---|---|
+| Ground, walls, rocks, a solid character | `false`, it looks the same and draws faster |
+| A fence, leaves, a sprite with see-through parts | `true`, the default, or the holes fill in |
+| One that dissolves or fades in by dropping pixels | `true`, the default |
+| A `transparent` or `additive` object | either, it fades by its alpha both ways |
+
+Things drawn with no Shader need nothing set: the engine uses the faster way by itself for anything with no texture and anything see-through. In a test scene of 2,500 trees and rocks on an iPhone SE from 2020, that took about 16% off the time of a frame, and `cutout = false` about 11% with a Shader on everything.
+
+- **Share meshes.** Objects with the same mesh, texture and Shader are drawn together in one draw call, and an `InstancedMesh3D` draws thousands of copies for less than as many objects.
+- **Draw fewer pixels.** `setCanvasPixelRatio(.75)` draws about half as many and stretches the picture to the same size, a little softer. A ratio above 1 is sharper and costs more, so leave it at 1, the default, on phones that struggle.
+
+If the game stutters the first time something appears rather than running slowly, its shader is being built then: build them while loading with `render3D.buildShaders([...])`.
 
 ### How do I bring a model and its materials in from Blender?
 

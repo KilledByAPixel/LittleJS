@@ -800,6 +800,8 @@ class Render3DPlugin
         /** @type {WebGLProgram|undefined} */
         this.program = undefined;    // the main program, undefined when not available
         /** @type {WebGLProgram|undefined} */
+        this.solidProgram = undefined; // the main one with no discard, for draws that have nothing to cut out
+        /** @type {WebGLProgram|undefined} */
         this.currentProgram = undefined; // the program in use during a pass, a Shader's or the main one
         this.lightCount = 0;         // Light3D objects sent this pass
         /** @type {WebGLProgram|undefined} */
@@ -1987,7 +1989,8 @@ const RENDER3D_SNIPPET_NAMES =
 //   materialParams (x = normal map scale, 0 skips it, y = shininess, z = reflectivity, w = how a billboard is lit,
 //   see render3DBillboardMode), emissiveTint (rgb, a = the
 //   emissive map is on), skyTop, skyHorizon, skyBottom (what a reflection shows), normalTex, emissiveTex
-function render3DFragmentSource(fragmentCode, declarations='')
+// cutout false leaves out the discard, which alone has a phone's chip work on pixels that end up hidden
+function render3DFragmentSource(fragmentCode, declarations='', cutout=true)
 {
     // named in code, not in a comment, or it would be declared and called with nothing to link
     const hasNormal = /\bmainNormal\s*\(/.test((fragmentCode || '').replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, ''));
@@ -2119,7 +2122,7 @@ function render3DFragmentSource(fragmentCode, declarations='')
         '}' +
         // an opaque draw drops see through texels, as the shadow map does, at the end, after the normal map's
         // derivatives and the texture samples, which need the pixels around them, and stays opaque otherwise
-        'if(shadowParams.w>0.&&t.a<.5)discard;' +
+        (cutout ? 'if(shadowParams.w>0.&&t.a<.5)discard;' : '') +
         'o=vec4(c.rgb,shadowParams.w>0.?1.:c.a);' +
         '}' +
         (fragmentCode ? '\n' + RENDER3D_SNIPPET_NAMES + declarations + fragmentCode + '\n' : '');
@@ -2143,7 +2146,7 @@ function render3DShaderStart(shader)
             glUniformDeclarations(shader, shader.vertexCode)),
             render3DUsesInstanceData(shader.fragmentCode + ' ' + shader.vertexCode), true),
         render3DInstanceDataFragment(render3DFragmentSource(shader.fragmentCode,
-            glUniformDeclarations(shader, shader.fragmentCode)), render3DUsesInstanceData(shader.fragmentCode)));
+            glUniformDeclarations(shader, shader.fragmentCode), shader.cutout), render3DUsesInstanceData(shader.fragmentCode)));
 }
 
 // whether a snippet reads an instance's data, the four numbers an InstancedMesh3D's setDataAt gives each instance;
@@ -2265,7 +2268,7 @@ function render3DUseProgram(program)
         render3DUniform4fv('extraLightColors', r.lightColors, r.lightCount * 4);
         render3DUniform4fv('extraLightCones', r.lightCones, r.lightCount * 4);
     }
-    if (program !== r.program)
+    if (program !== r.program && program !== r.solidProgram)
     {
         render3DUniformChanged('iTime', time) && gl.uniform1f(render3DUniform('iTime'), time);
         const face = r.capturingCube?.size; // in a capture the face is the screen
@@ -2279,6 +2282,7 @@ function render3DFreeGL(r)
     const gl = glContext;
     if (headlessMode || !gl) return;
     r.program && gl.deleteProgram(r.program);
+    r.solidProgram && gl.deleteProgram(r.solidProgram);
     r.shadowShader && gl.deleteProgram(r.shadowShader);
     r.vao && gl.deleteVertexArray(r.vao);
     r.streamBuffer && gl.deleteBuffer(r.streamBuffer);
@@ -2313,8 +2317,12 @@ function render3DInitGL()
     r.attribValues = []; // a fresh context has its own attribute defaults, so nothing sent before it counts
     gl.vertexAttrib4f(8, 0, 0, 0, 0); // an instance's data, zeros for every draw that is not of a set with data
 
-    // the shader, see RENDER3D_VERTEX_SOURCE and render3DFragmentSource
-    r.program = glCreateProgram(RENDER3D_VERTEX_SOURCE, render3DFragmentSource());
+    // the shader, see RENDER3D_VERTEX_SOURCE and render3DFragmentSource, with and without its discard, built side by side
+    const programs = [true, false].map((cutout)=>
+        glProgramStart(RENDER3D_VERTEX_SOURCE, render3DFragmentSource('', '', cutout)));
+    [r.program, r.solidProgram] = programs.map(glProgramFinish);
+    if (glFailedPrograms.has(r.solidProgram))
+        r.solidProgram = undefined; // the other draws everything
 
     // the depth only shader for the shadow map and the camera's depth, see render3DShadowVertexSource
     r.shadowShader = glCreateProgram(render3DShadowVertexSource(), RENDER3D_SHADOW_FRAGMENT_SOURCE);
@@ -2702,7 +2710,7 @@ function render3DDrawSkyBox(cube)
 function render3DContextLost()
 {
     const r = render3D;
-    r.program = r.currentProgram = r.shadowShader = r.shadowProgram = r.vao = r.streamBuffer = r.whiteTexture = undefined;
+    r.program = r.solidProgram = r.currentProgram = r.shadowShader = r.shadowProgram = r.vao = r.streamBuffer = r.whiteTexture = undefined;
     r.skyBoxProgram = r.skyBoxVao = r.captureFramebuffer = r.captureDepth = undefined;
     r.captureDepthSize = 0;
     r.shadersLost = glShaderObjects.filter((shader)=> shader.program3D);
@@ -2801,7 +2809,8 @@ function render3DSampler(wrap, pixelated, texturePixelated=tilesPixelated)
 // or another unit, the material maps, after which unit 0 is active again
 /** @param {TileInfo|TextureInfo|undefined} tileInfo
  *  @param {Render3DPlugin|Render3DBatchState} [state]
- *  @param {number} [unit] */
+ *  @param {number} [unit]
+ *  @return {WebGLTexture} - The one bound */
 function render3DBindTexture(tileInfo, state=render3D, unit=0)
 {
     const gl = glContext, r = render3D;
@@ -2826,6 +2835,7 @@ function render3DBindTexture(tileInfo, state=render3D, unit=0)
         }
     }
     unit && gl.activeTexture(gl.TEXTURE0);
+    return texture;
 }
 
 // the material's uniforms and maps for a draw: the normal map on unit 2 and the emissive map on unit 3, white when
@@ -3006,7 +3016,7 @@ function render3DSetDrawUniforms(matrix, tileInfo, tint, uvRect, state=render3D)
 
     // the per draw values are constant vertex attributes, a batch has a per instance array in their place
     matrix && render3DDrawAttribs(matrix.m, tint, uvRect || render3DGetTileUVs(tileInfo));
-    render3DBindTexture(tileInfo, state);
+    const texture = render3DBindTexture(tileInfo, state);
     if (r.shadowPass)
     {
         // the depth program the draw's Shader casts with, and how to cut: by the alpha it blends with, or the
@@ -3020,10 +3030,13 @@ function render3DSetDrawUniforms(matrix, tileInfo, tint, uvRect, state=render3D)
         return;
     }
 
-    // the program: a Shader's own, compiled by its first draw, or the plugin's; switching sends the pass uniforms
-    const program = state.shader ? render3DShaderProgram(state.shader) : r.program;
+    // the program: a Shader's own, compiled by its first draw, or the plugin's, the one with no discard when nothing
+    // can be cut out, a blended draw or one with no texture; switching sends the pass uniforms
+    const program = state.shader ? render3DShaderProgram(state.shader) :
+        (state.blend || texture === r.whiteTexture) && r.solidProgram || r.program;
     program === r.currentProgram || render3DUseProgram(program);
-    program === r.program || glShaderSendUniforms(state.shader, program, render3DUniform); // its own, when they changed
+    // its own uniforms, when they changed
+    state.shader && program !== r.program && glShaderSendUniforms(state.shader, program, render3DUniform);
 
     // blending, matches the engine's 2D blend functions
     if (state.blend)

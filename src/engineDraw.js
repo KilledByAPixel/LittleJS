@@ -676,6 +676,7 @@ class SpriteAnimator
  *   through color of its own, scales the rgb with it: `if (premultipliedTexture) c.rgb *= k;`
  * - Compiled once per renderer by the first draw that needs it; a bad snippet throws with the GLSL log in debug
  * - Make each Shader once, at init, and share it; every one made keeps its programs until dispose()
+ * - In 3D set cutout to false on a Shader whose surface has no holes, for speed on phones
  * - Names in both renderers: iChannel0 the texture, iTime, iResolution, premultipliedTexture, and localUV, 0 to 1
  *   across the sprite or the mesh's own uv
  * - Names in 3D only: worldPos, worldNormal, cameraPos, sunDirection, sunColor, ambientColor, ambientGroundColor,
@@ -755,6 +756,14 @@ class Shader
          *  its output is taken as straight color, not premultiplied, whatever the texture; set it before the shader
          *  first draws, its program is built then */
         this.noTint = false;
+        /** @property {boolean} - In 3D, whether an opaque draw drops the pixels mainImage gives an alpha below half
+         *  - Leave it true for a surface with holes: a fence, leaves, or one that dissolves by its alpha
+         *  - Set it to false for one with none, like ground, walls or a solid character: it looks the same and draws
+         *    faster on a phone, whose graphics chip can not skip hidden pixels early in a shader that may drop some
+         *  - With it false an alpha below half draws solid; blended draws fade by their alpha either way
+         *  - Set it before the shader first draws or is given to buildShaders, its program is built then
+         *  - A draw with no Shader needs nothing set, the 3D plugin picks by its texture */
+        this.cutout = true;
         // each uniform's GLSL type, fixed by its first value, and its value as the numbers sent, which setUniform
         // changes and the version counts, so a program is sent them only when they changed since it last was
         /** @type {Object<string, string>} */

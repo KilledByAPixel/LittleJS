@@ -17,15 +17,15 @@ smokeRun(async ()=>
     await engineInit(()=> {}, ()=> {}, ()=> {}, ()=> {}, ()=> {});
 
     // the engine's own shaders built, then the plugins' fail to compile
-    const errors = [], error = console.error, build = glCreateProgram;
+    const errors = [], error = console.error, build = glProgramStart;
     console.error = (...args)=> errors.push(args.join(' '));
-    glCreateProgram = (vs, fs)=> build(vs, fs + '\nnot glsl');
+    glProgramStart = (vs, fs)=> build(vs, fs + '\nnot glsl');
     try
     {
         new LightSystemPlugin;
         new Render3DPlugin;
     }
-    finally { glCreateProgram = build; }
+    finally { glProgramStart = build; }
     new EngineObject3D(vec3(0, 0, -5), render3D.boxMesh);
     new Light(vec2(), 5);
     engineStep(3);
@@ -42,10 +42,10 @@ smokeRun(async ()=>
     render3DInitGL();
     render3D.setSky(rgb(1, 0, 0), rgb(1, 0, 0), rgb(1, 0, 0));
     render3D.skyBox = makeCubeMap(4, ()=> rgb(0, 0, 1));
-    glCreateProgram = (vs, fs)=> build(vs, fs.includes('samplerCube sky') ? fs + '\nnot glsl' : fs);
+    glProgramStart = (vs, fs)=> build(vs, fs.includes('samplerCube sky') ? fs + '\nnot glsl' : fs);
     console.error = ()=> {};
     try { engineStep(1); }
-    finally { glCreateProgram = build, console.error = error; }
+    finally { glProgramStart = build, console.error = error; }
     checkPixel('a sky box that can not draw leaves the dome', .1, .9, [255, 0, 0, 255], 12);
     checkGLError();
 });

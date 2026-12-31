@@ -24,6 +24,9 @@ void mainImage(out vec4 c, vec2 uv)
     c = vec4(vec3(.3, .9, .6)*(ambientColor + sunColor*l), 1);
 }`);
 
+// neither surface has holes, so they can draw faster on phones
+stripeShader.cutout = toonShader.cutout = false;
+
 function gameInit()
 {
     new Render3DPlugin;
@@ -115,6 +118,15 @@ This one does the lighting itself, to cut it into flat bands.
 With `toon.emissive = 1` the engine skips its own lighting and the
 snippet's color is final. Without it the banded color would be lit a
 second time.
+
+### Surfaces with no holes
+A snippet can cut holes in a surface by giving `c` an alpha below half,
+which a fence or leaves need. A phone's graphics chip has to work
+harder for a shader that might do that, even when it never does. Both
+snippets here always give an alpha of 1, so `cutout` is set to `false`
+on each: they look the same and draw faster on a phone. It is set
+before the first draw, since that is when the shader is built. Objects
+with no `Shader` need nothing set.
 
 ### The outline
 The black edge is not in the shader. It is a second torus whose points

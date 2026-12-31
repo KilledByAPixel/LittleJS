@@ -78,6 +78,18 @@ smokeRun(async ()=>
         front.shader = new Shader('void mainImage(out vec4 c, vec2 uv) { c = texture(iChannel0, uv);' +
             'vec4 p = viewProjection * vec4(worldPos, 1.); gl_FragDepth = p.z / p.w * .5 + .5; }');
 
+        // two yellow boxes in front of the red one whose Shader gives an alpha below half: the first is cut away and
+        // the red box shows, the second's cutout is off so it draws solid
+        for (const x of [-.6, .6])
+        {
+            const o = new EngineObject3D(vec3(x, .6, 3), buildBox());
+            o.scale3D = vec3(.5);
+            o.emissive = 1;
+            o.castShadow = false;
+            o.shader = new Shader('void mainImage(out vec4 c, vec2 uv) { c = vec4(1., 1., 0., .2); }');
+            o.shader.cutout = x < 0;
+        }
+
         // a quad given in the GPU layout, its triangles counter clockwise from the camera, so it is culled if the
         // upload turned them the wrong way
         const floats = new Float32Array(4 * RENDER3D_VERTEX_FLOATS), ints = new Uint32Array(floats.buffer);
@@ -138,6 +150,9 @@ smokeRun(async ()=>
     // the green box at z 3 shows at 10 / 7 of its place
     pixel("a Shader sets its depth through viewProjection", at(.6 * 10 / 7, -.6 * 10 / 7),
         (p)=> smokeNear(p, [255, 0, 0, 255]) && smokeNear(smokePixel(...at(-.6 * 10 / 7, -.6 * 10 / 7)), [0, 255, 0, 255]));
+    pixel('a Shader with an alpha below half is cut away', at(-.6 * 10 / 7, .6 * 10 / 7),
+        (p)=> smokeNear(p, [255, 0, 0, 255]));
+    pixel('and draws solid with its cutout off', at(.6 * 10 / 7, .6 * 10 / 7), (p)=> smokeNear(p, [255, 255, 0, 255]));
     const plainLight = smokePixel(...at(-5, 1.2))[0], bentLight = smokePixel(...at(5, 1.2))[0];
     check("a Shader's mainNormal bends the normal the lighting uses", bentLight > plainLight + 40,
         [plainLight, bentLight]);
