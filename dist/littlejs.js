@@ -35,7 +35,7 @@ const engineName = 'LittleJS';
  *  @type {string}
  *  @default
  *  @memberof Engine */
-const engineVersion = '1.31.9';
+const engineVersion = '1.31.10';
 
 /** Frames per second to update
  *  @type {number}
@@ -4659,6 +4659,15 @@ let soundPauseWhenHidden = true;
  *  @memberof Settings */
 let soundPauseWhenBlurred = false;
 
+/** The longest startup waits for each sound file, in seconds from when it starts loading, 0 for no limit
+ *  - A file that takes longer goes on loading and can be played once it is in, so a slow or stuck one does not
+ *    hold the game on the loading screen
+ *  - Set it before the sounds are made
+ *  @type {number}
+ *  @default
+ *  @memberof Settings */
+let soundLoadTimeout = 0;
+
 ///////////////////////////////////////////////////////////////////////////////
 // Setters for global variables
 
@@ -5204,6 +5213,16 @@ function setSoundPauseWhenHidden(pause) { soundPauseWhenHidden = pause; audioPag
  *  @param {boolean} pause
  *  @memberof Settings */
 function setSoundPauseWhenBlurred(pause) { soundPauseWhenBlurred = pause; audioPageChange(); audioPageSettingChange?.(); }
+
+/** Set the longest startup waits for each sound file, for the sounds made after
+ *  @param {number} seconds - 0 for no limit
+ *  @memberof Settings */
+function setSoundLoadTimeout(seconds)
+{
+    ASSERT(isNumber(seconds) && seconds >= 0 && seconds < Infinity,
+        'setSoundLoadTimeout: seconds must be a finite number, 0 for no limit', seconds);
+    soundLoadTimeout = seconds;
+}
 
 /** Set if watermark with FPS should be shown
  *  @param {boolean} show
@@ -6970,6 +6989,7 @@ class SpriteAnimator
  *   through color of its own, scales the rgb with it: `if (premultipliedTexture) c.rgb *= k;`
  * - Compiled once per renderer by the first draw that needs it; a bad snippet throws with the GLSL log in debug
  * - Make each Shader once, at init, and share it; every one made keeps its programs until dispose()
+ * - In 3D set cutout to false on a Shader whose surface has no holes, for speed on phones
  * - Names in both renderers: iChannel0 the texture, iTime, iResolution, premultipliedTexture, and localUV, 0 to 1
  *   across the sprite or the mesh's own uv
  * - Names in 3D only: worldPos, worldNormal, cameraPos, sunDirection, sunColor, ambientColor, ambientGroundColor,
@@ -7049,6 +7069,14 @@ class Shader
          *  its output is taken as straight color, not premultiplied, whatever the texture; set it before the shader
          *  first draws, its program is built then */
         this.noTint = false;
+        /** @property {boolean} - In 3D, whether an opaque draw drops the pixels mainImage gives an alpha below half
+         *  - Leave it true for a surface with holes: a fence, leaves, or one that dissolves by its alpha
+         *  - Set it to false for one with none, like ground, walls or a solid character: it looks the same and draws
+         *    faster on a phone, whose graphics chip can not skip hidden pixels early in a shader that may drop some
+         *  - With it false an alpha below half draws solid; blended draws fade by their alpha either way
+         *  - Set it before the shader first draws or is given to buildShaders, its program is built then
+         *  - A draw with no Shader needs nothing set, the 3D plugin picks by its texture */
+        this.cutout = true;
         // each uniform's GLSL type, fixed by its first value, and its value as the numbers sent, which setUniform
         // changes and the version counts, so a program is sent them only when they changed since it last was
         /** @type {Object<string, string>} */
@@ -10741,14 +10769,16 @@ function audioPagePaused()
 
 // sound instances whose start failed only because the context was not running, like music started in gameInit
 // before the first input, each with the time it tried; they start once the context runs unless paused or stopped
-// first, and a one shot drops out once it would have ended anyway, so a backlog of sounds can't all play at once
+// first, and a one shot drops out once it would have ended anyway, so a backlog of sounds can't all play at once;
+// music whose file is not in yet waits here too, loadSound starts it
 const audioWaitingInstances = new Map;
 function audioWaitingPrune(now=performance.now())
 {
     for (const [instance, startTime] of audioWaitingInstances)
     {
-        const remaining = (instance.getDuration() - instance.pausedTime) / instance.rate;
-        if (!instance.loop && now - startTime > remaining * 1e3)
+        const duration = instance.getDuration(); // 0 while its file loads, when it can not be over
+        const remaining = (duration - instance.pausedTime) / instance.rate;
+        if (!instance.loop && duration && now - startTime > remaining * 1e3)
             audioWaitingInstances.delete(instance);
     }
 }
@@ -10970,13 +11000,16 @@ class Sound
             // load the audio file, a URL object as bundlers give works like its string;
             // report failures rather than leaving an unhandled rejection, the sound just stays unloaded and silent
             const filename = asset + '';
-            engineAddLoad(this.loadSound(filename).catch(e=> // startup waits for it, and a release build says why too
+            const load = this.loadSound(filename).catch(e=> // a release build says why too
             {
                 console.warn('Sound load failed for', filename, '-', e?.message ?? e);
                 // failed, not loaded and its callback threw; one that throws here says so, a load is no place to stop
                 try { this.loadedPercent === 1 || this.onloadCallback?.(this); }
                 catch (callbackError) { console.warn('Sound onloadCallback failed for', filename, '-', callbackError); }
-            }));
+            });
+            // startup waits for it, up to the time limit if there is one
+            engineAddLoad(!soundLoadTimeout ? load :
+                Promise.race([load, new Promise(resolve=> setTimeout(resolve, soundLoadTimeout*1e3))]));
         }
     }
 
@@ -11103,13 +11136,19 @@ class Sound
     { return this.play(pos, volume, pitch, randomnessScale, true, paused); }
 
     /** Play a music track that loops by default
+     *  - Music whose file is still loading returns an instance that starts on its own once it is in, unless paused
+     *    or stopped first; only the newest waits, so asking again while it loads does not play it twice
      *  @param {number} [volume] - Volume to play the music at
      *  @param {boolean} [loop] - Should the music loop?
      *  @param {boolean} [paused] - Should the music start paused
-     *  @return {SoundInstance|undefined} - The sound instance, or undefined if sound is disabled, not loaded, or running in headless mode
+     *  @return {SoundInstance|undefined} - The sound instance, or undefined if sound is disabled or running in headless mode
      */
     playMusic(volume=1, loop=true, paused=false)
-    { return this.play(undefined, volume, 1, 0, loop, paused); }
+    {
+        const instance = this.play(undefined, volume, 1, 0, loop, paused);
+        if (instance || !soundEnable || headlessMode || this.isLoaded()) return instance;
+        return new SoundInstance(this, volume, 1, undefined, loop, paused); // waits for its file
+    }
 
     /** Play the sound as a musical note with a semitone offset
      *  This can be used to play music with chromatic scales
@@ -11137,6 +11176,8 @@ class Sound
     isLoaded() { return this.loadedPercent === 1; }
     
     /** Loads a sound from a URL and decodes it into sample data
+    *  - Startup does not wait for it, so a long song can load this way while the game runs: make the sound with no
+    *    file, `new Sound()`, then call this; it rejects if the file can not be loaded, for the game to catch
     *  @param {string} filename
     *  @return {Promise<void>} */
     async loadSound(filename)
@@ -11154,7 +11195,13 @@ class Sound
         this.sampleBuffer = audioBuffer;
         this._sampleChannels = undefined; // samples read from a sound loaded before are that sound's, not this one's
         this.loadedPercent = 1;
-        this.onloadCallback?.(this);
+        try { this.onloadCallback?.(this); }
+        finally
+        {
+            // music played before the file was in starts now, after the callback, which may have played it itself
+            for (const instance of [...audioWaitingInstances.keys()])
+                instance.sound === this && instance.resume();
+        }
     }
 }
 
@@ -11256,10 +11303,13 @@ class SoundInstance
 
         // build the shared buffer if it was not made at load time, then play it
         this.sound.buildSampleBuffer();
-        this.source = this.sound.sampleBuffer ?
+        const hasSamples = this.sound.sampleBuffer || this.sound._sampleChannels; // none until its file is in
+        this.source = !hasSamples ? undefined : this.sound.sampleBuffer ?
             playAudioBuffer(this.sound.sampleBuffer, this.volume, this.rate, this.pan, this.loop, this.gainNode, offset, this.sourceEnded, this.output, this.pannerNode) :
             playSamples(this.sound.sampleChannels, this.volume, this.rate, this.pan, this.loop, this.sound.sampleRate, this.gainNode, offset, this.sourceEnded, this.output, this.pannerNode);
-        audioWaitingInstances.delete(this);
+        // only the newest play of each sound waits, a loop a game plays again each frame is one loop
+        for (const other of audioWaitingInstances.keys())
+            other.sound === this.sound && audioWaitingInstances.delete(other);
         if (this.source)
         {
             this.startTime = audioContext.currentTime;
@@ -11269,15 +11319,12 @@ class SoundInstance
         else
         {
             // the sound could not start, keep the place so a later resume picks it up,
-            // which happens on its own when it failed only because audio is not running yet
+            // which happens on its own when it failed only because audio is not running or its file is not in yet
             this.startTime = this.gainNode = this.pannerNode = undefined;
             this.pausedTime = offset;
-            if (!audioIsRunning())
+            if (!audioIsRunning() || !hasSamples)
             {
-                // only the newest of each sound waits, a loop a game plays again each frame is one loop
                 audioWaitingPrune();
-                for (const other of audioWaitingInstances.keys())
-                    other.sound === this.sound && audioWaitingInstances.delete(other);
                 audioWaitingInstances.set(this, performance.now());
             }
         }
@@ -30088,6 +30135,8 @@ class Render3DPlugin
         /** @type {WebGLProgram|undefined} */
         this.program = undefined;    // the main program, undefined when not available
         /** @type {WebGLProgram|undefined} */
+        this.solidProgram = undefined; // the main one with no discard, for draws that have nothing to cut out
+        /** @type {WebGLProgram|undefined} */
         this.currentProgram = undefined; // the program in use during a pass, a Shader's or the main one
         this.lightCount = 0;         // Light3D objects sent this pass
         /** @type {WebGLProgram|undefined} */
@@ -31275,7 +31324,8 @@ const RENDER3D_SNIPPET_NAMES =
 //   materialParams (x = normal map scale, 0 skips it, y = shininess, z = reflectivity, w = how a billboard is lit,
 //   see render3DBillboardMode), emissiveTint (rgb, a = the
 //   emissive map is on), skyTop, skyHorizon, skyBottom (what a reflection shows), normalTex, emissiveTex
-function render3DFragmentSource(fragmentCode, declarations='')
+// cutout false leaves out the discard, which alone has a phone's chip work on pixels that end up hidden
+function render3DFragmentSource(fragmentCode, declarations='', cutout=true)
 {
     // named in code, not in a comment, or it would be declared and called with nothing to link
     const hasNormal = /\bmainNormal\s*\(/.test((fragmentCode || '').replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, ''));
@@ -31407,7 +31457,7 @@ function render3DFragmentSource(fragmentCode, declarations='')
         '}' +
         // an opaque draw drops see through texels, as the shadow map does, at the end, after the normal map's
         // derivatives and the texture samples, which need the pixels around them, and stays opaque otherwise
-        'if(shadowParams.w>0.&&t.a<.5)discard;' +
+        (cutout ? 'if(shadowParams.w>0.&&t.a<.5)discard;' : '') +
         'o=vec4(c.rgb,shadowParams.w>0.?1.:c.a);' +
         '}' +
         (fragmentCode ? '\n' + RENDER3D_SNIPPET_NAMES + declarations + fragmentCode + '\n' : '');
@@ -31431,7 +31481,7 @@ function render3DShaderStart(shader)
             glUniformDeclarations(shader, shader.vertexCode)),
             render3DUsesInstanceData(shader.fragmentCode + ' ' + shader.vertexCode), true),
         render3DInstanceDataFragment(render3DFragmentSource(shader.fragmentCode,
-            glUniformDeclarations(shader, shader.fragmentCode)), render3DUsesInstanceData(shader.fragmentCode)));
+            glUniformDeclarations(shader, shader.fragmentCode), shader.cutout), render3DUsesInstanceData(shader.fragmentCode)));
 }
 
 // whether a snippet reads an instance's data, the four numbers an InstancedMesh3D's setDataAt gives each instance;
@@ -31553,7 +31603,7 @@ function render3DUseProgram(program)
         render3DUniform4fv('extraLightColors', r.lightColors, r.lightCount * 4);
         render3DUniform4fv('extraLightCones', r.lightCones, r.lightCount * 4);
     }
-    if (program !== r.program)
+    if (program !== r.program && program !== r.solidProgram)
     {
         render3DUniformChanged('iTime', time) && gl.uniform1f(render3DUniform('iTime'), time);
         const face = r.capturingCube?.size; // in a capture the face is the screen
@@ -31567,6 +31617,7 @@ function render3DFreeGL(r)
     const gl = glContext;
     if (headlessMode || !gl) return;
     r.program && gl.deleteProgram(r.program);
+    r.solidProgram && gl.deleteProgram(r.solidProgram);
     r.shadowShader && gl.deleteProgram(r.shadowShader);
     r.vao && gl.deleteVertexArray(r.vao);
     r.streamBuffer && gl.deleteBuffer(r.streamBuffer);
@@ -31601,8 +31652,12 @@ function render3DInitGL()
     r.attribValues = []; // a fresh context has its own attribute defaults, so nothing sent before it counts
     gl.vertexAttrib4f(8, 0, 0, 0, 0); // an instance's data, zeros for every draw that is not of a set with data
 
-    // the shader, see RENDER3D_VERTEX_SOURCE and render3DFragmentSource
-    r.program = glCreateProgram(RENDER3D_VERTEX_SOURCE, render3DFragmentSource());
+    // the shader, see RENDER3D_VERTEX_SOURCE and render3DFragmentSource, with and without its discard, built side by side
+    const programs = [true, false].map((cutout)=>
+        glProgramStart(RENDER3D_VERTEX_SOURCE, render3DFragmentSource('', '', cutout)));
+    [r.program, r.solidProgram] = programs.map(glProgramFinish);
+    if (glFailedPrograms.has(r.solidProgram))
+        r.solidProgram = undefined; // the other draws everything
 
     // the depth only shader for the shadow map and the camera's depth, see render3DShadowVertexSource
     r.shadowShader = glCreateProgram(render3DShadowVertexSource(), RENDER3D_SHADOW_FRAGMENT_SOURCE);
@@ -31990,7 +32045,7 @@ function render3DDrawSkyBox(cube)
 function render3DContextLost()
 {
     const r = render3D;
-    r.program = r.currentProgram = r.shadowShader = r.shadowProgram = r.vao = r.streamBuffer = r.whiteTexture = undefined;
+    r.program = r.solidProgram = r.currentProgram = r.shadowShader = r.shadowProgram = r.vao = r.streamBuffer = r.whiteTexture = undefined;
     r.skyBoxProgram = r.skyBoxVao = r.captureFramebuffer = r.captureDepth = undefined;
     r.captureDepthSize = 0;
     r.shadersLost = glShaderObjects.filter((shader)=> shader.program3D);
@@ -32089,7 +32144,8 @@ function render3DSampler(wrap, pixelated, texturePixelated=tilesPixelated)
 // or another unit, the material maps, after which unit 0 is active again
 /** @param {TileInfo|TextureInfo|undefined} tileInfo
  *  @param {Render3DPlugin|Render3DBatchState} [state]
- *  @param {number} [unit] */
+ *  @param {number} [unit]
+ *  @return {WebGLTexture} - The one bound */
 function render3DBindTexture(tileInfo, state=render3D, unit=0)
 {
     const gl = glContext, r = render3D;
@@ -32114,6 +32170,7 @@ function render3DBindTexture(tileInfo, state=render3D, unit=0)
         }
     }
     unit && gl.activeTexture(gl.TEXTURE0);
+    return texture;
 }
 
 // the material's uniforms and maps for a draw: the normal map on unit 2 and the emissive map on unit 3, white when
@@ -32294,7 +32351,7 @@ function render3DSetDrawUniforms(matrix, tileInfo, tint, uvRect, state=render3D)
 
     // the per draw values are constant vertex attributes, a batch has a per instance array in their place
     matrix && render3DDrawAttribs(matrix.m, tint, uvRect || render3DGetTileUVs(tileInfo));
-    render3DBindTexture(tileInfo, state);
+    const texture = render3DBindTexture(tileInfo, state);
     if (r.shadowPass)
     {
         // the depth program the draw's Shader casts with, and how to cut: by the alpha it blends with, or the
@@ -32308,10 +32365,13 @@ function render3DSetDrawUniforms(matrix, tileInfo, tint, uvRect, state=render3D)
         return;
     }
 
-    // the program: a Shader's own, compiled by its first draw, or the plugin's; switching sends the pass uniforms
-    const program = state.shader ? render3DShaderProgram(state.shader) : r.program;
+    // the program: a Shader's own, compiled by its first draw, or the plugin's, the one with no discard when nothing
+    // can be cut out, a blended draw or one with no texture; switching sends the pass uniforms
+    const program = state.shader ? render3DShaderProgram(state.shader) :
+        (state.blend || texture === r.whiteTexture) && r.solidProgram || r.program;
     program === r.currentProgram || render3DUseProgram(program);
-    program === r.program || glShaderSendUniforms(state.shader, program, render3DUniform); // its own, when they changed
+    // its own uniforms, when they changed
+    state.shader && program !== r.program && glShaderSendUniforms(state.shader, program, render3DUniform);
 
     // blending, matches the engine's 2D blend functions
     if (state.blend)

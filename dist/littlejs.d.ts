@@ -2477,6 +2477,14 @@ declare module "littlejsengine" {
      *  @default
      *  @memberof Settings */
     export let soundPauseWhenBlurred: boolean;
+    /** The longest startup waits for each sound file, in seconds from when it starts loading, 0 for no limit
+     *  - A file that takes longer goes on loading and can be played once it is in, so a slow or stuck one does not
+     *    hold the game on the loading screen
+     *  - Set it before the sounds are made
+     *  @type {number}
+     *  @default
+     *  @memberof Settings */
+    export let soundLoadTimeout: number;
     /** Set position of camera in world space
      *  @param {Vector2} pos
      *  @memberof Settings */
@@ -2775,6 +2783,10 @@ declare module "littlejsengine" {
      *  @param {boolean} pause
      *  @memberof Settings */
     export function setSoundPauseWhenBlurred(pause: boolean): void;
+    /** Set the longest startup waits for each sound file, for the sounds made after
+     *  @param {number} seconds - 0 for no limit
+     *  @memberof Settings */
+    export function setSoundLoadTimeout(seconds: number): void;
     /** Set if watermark with FPS should be shown
      *  @param {boolean} show
      *  @memberof Debug */
@@ -3995,6 +4007,7 @@ declare module "littlejsengine" {
      *   through color of its own, scales the rgb with it: `if (premultipliedTexture) c.rgb *= k;`
      * - Compiled once per renderer by the first draw that needs it; a bad snippet throws with the GLSL log in debug
      * - Make each Shader once, at init, and share it; every one made keeps its programs until dispose()
+     * - In 3D set cutout to false on a Shader whose surface has no holes, for speed on phones
      * - Names in both renderers: iChannel0 the texture, iTime, iResolution, premultipliedTexture, and localUV, 0 to 1
      *   across the sprite or the mesh's own uv
      * - Names in 3D only: worldPos, worldNormal, cameraPos, sunDirection, sunColor, ambientColor, ambientGroundColor,
@@ -4070,6 +4083,14 @@ declare module "littlejsengine" {
          *  its output is taken as straight color, not premultiplied, whatever the texture; set it before the shader
          *  first draws, its program is built then */
         noTint: boolean;
+        /** @property {boolean} - In 3D, whether an opaque draw drops the pixels mainImage gives an alpha below half
+         *  - Leave it true for a surface with holes: a fence, leaves, or one that dissolves by its alpha
+         *  - Set it to false for one with none, like ground, walls or a solid character: it looks the same and draws
+         *    faster on a phone, whose graphics chip can not skip hidden pixels early in a shader that may drop some
+         *  - With it false an alpha below half draws solid; blended draws fade by their alpha either way
+         *  - Set it before the shader first draws or is given to buildShaders, its program is built then
+         *  - A draw with no Shader needs nothing set, the 3D plugin picks by its texture */
+        cutout: boolean;
         /** @type {Object<string, string>} */
         uniformTypes: {
             [x: string]: string;
@@ -5130,10 +5151,12 @@ declare module "littlejsengine" {
          *  @return {SoundInstance|undefined} - The sound instance, or undefined if sound is disabled, not loaded, out of range, or running in headless mode */
         playLoop(pos?: Vector2, volume?: number, pitch?: number, randomnessScale?: number, paused?: boolean): SoundInstance | undefined;
         /** Play a music track that loops by default
+         *  - Music whose file is still loading returns an instance that starts on its own once it is in, unless paused
+         *    or stopped first; only the newest waits, so asking again while it loads does not play it twice
          *  @param {number} [volume] - Volume to play the music at
          *  @param {boolean} [loop] - Should the music loop?
          *  @param {boolean} [paused] - Should the music start paused
-         *  @return {SoundInstance|undefined} - The sound instance, or undefined if sound is disabled, not loaded, or running in headless mode
+         *  @return {SoundInstance|undefined} - The sound instance, or undefined if sound is disabled or running in headless mode
          */
         playMusic(volume?: number, loop?: boolean, paused?: boolean): SoundInstance | undefined;
         /** Play the sound as a musical note with a semitone offset
@@ -5153,6 +5176,8 @@ declare module "littlejsengine" {
          */
         isLoaded(): boolean;
         /** Loads a sound from a URL and decodes it into sample data
+        *  - Startup does not wait for it, so a long song can load this way while the game runs: make the sound with no
+        *    file, `new Sound()`, then call this; it rejects if the file can not be loaded, for the game to catch
         *  @param {string} filename
         *  @return {Promise<void>} */
         loadSound(filename: string): Promise<void>;
@@ -10817,6 +10842,8 @@ declare module "littlejsengine" {
         shadowPlanes: Array<Array<number>>;
         /** @type {WebGLProgram|undefined} */
         program: WebGLProgram | undefined;
+        /** @type {WebGLProgram|undefined} */
+        solidProgram: WebGLProgram | undefined;
         /** @type {WebGLProgram|undefined} */
         currentProgram: WebGLProgram | undefined;
         lightCount: number;

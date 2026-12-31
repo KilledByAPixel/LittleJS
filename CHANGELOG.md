@@ -3,7 +3,7 @@
 What changed in each release, newest first. Releases before 1.20.0 are on the
 [GitHub releases page](https://github.com/KilledByAPixel/LittleJS/releases).
 
-## Unreleased
+## 1.31.10 - 2026-12-30
 
 ### New Changes
 - `setSoundLoadTimeout(seconds)` limits how long startup waits for each sound file, so one that is slow or never answers does not keep the game on the loading screen; it goes on loading and plays once it is in. Off by default
