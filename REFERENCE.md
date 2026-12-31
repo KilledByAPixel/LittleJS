@@ -19,6 +19,7 @@ engineInit(gameInit, gameUpdate, gameUpdatePost, gameRender, gameRenderPost, ima
 // everything loaded while it ran are done; the loading screen shows if that takes more than half a second
 engineAddLoad(promise)  // wait for this too, and count it on the loading screen; images from loadTexture and sounds
                         // from files are added on their own, a failed load counts as done; after startup does nothing
+                        // setSoundLoadTimeout limits the wait for sounds
 
 // Engine globals
 engineName            // Name of the engine: 'LittleJS'
@@ -514,7 +515,10 @@ Sound.play(pos, volume=1, pitch=1, randomnessScale=1, loop=false, paused=false) 
 Sound.playLoop(pos, volume=1, pitch=1, randomnessScale=1, paused=false) // Play on a loop, like play with loop on
 Sound.playMusic(volume=1, loop=true, paused=false)     // Play as music with looping
                                     // (played before the first input, a sound waits and starts once audio runs;
-                                    // only the newest play of each sound waits)
+                                    // only the newest play of each sound waits; music played before its file is
+                                    // in starts once it is, where play gives undefined and stays silent)
+Sound.loadSound(filename)                              // Load a file into a sound made with none, new Sound(), which
+                                    // startup does not wait for; a promise that rejects if it fails
 Sound.playNote(semitoneOffset, pos, volume=1)          // Play as note with a semitone offset
 Sound.getDuration()                                    // Get length of sound in seconds (0 if loading)
 Sound.isLoaded()                                       // Check if sound is fully loaded
@@ -552,6 +556,8 @@ soundDefaultTaper = .7  // Default range percent to taper off sound (0-1)
 soundPauseWhenHidden = true // Pause all sound while the page is hidden, the way the game stops; off keeps
                             // music playing in a background tab
 soundPauseWhenBlurred = false // Pause all sound while the window does not have focus, the game runs on
+soundLoadTimeout = 0    // Longest startup waits for each sound file, in seconds, 0 for no limit; one that takes longer
+                        // plays once it is in; call setSoundLoadTimeout(5) before the sounds are made
 
 // Audio globals
 audioContext            // The shared Web Audio context

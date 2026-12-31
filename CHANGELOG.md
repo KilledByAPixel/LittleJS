@@ -3,6 +3,12 @@
 What changed in each release, newest first. Releases before 1.20.0 are on the
 [GitHub releases page](https://github.com/KilledByAPixel/LittleJS/releases).
 
+## Unreleased
+
+### New Changes
+- `setSoundLoadTimeout(seconds)` limits how long startup waits for each sound file, so one that is slow or never answers does not keep the game on the loading screen; it goes on loading and plays once it is in. Off by default
+- `playMusic` on a sound whose file is still loading starts the music once it is in, unless it is stopped or paused first, where it did nothing. With `new Sound()` and `loadSound('song.mp3')`, which startup does not wait for, a game starts without its song and the song joins in; the FAQ shows how
+
 ## 1.31.9 - 2026-12-29
 
 ### New Changes

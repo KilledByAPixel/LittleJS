@@ -499,6 +499,15 @@ let soundPauseWhenHidden = true;
  *  @memberof Settings */
 let soundPauseWhenBlurred = false;
 
+/** The longest startup waits for each sound file, in seconds from when it starts loading, 0 for no limit
+ *  - A file that takes longer goes on loading and can be played once it is in, so a slow or stuck one does not
+ *    hold the game on the loading screen
+ *  - Set it before the sounds are made
+ *  @type {number}
+ *  @default
+ *  @memberof Settings */
+let soundLoadTimeout = 0;
+
 ///////////////////////////////////////////////////////////////////////////////
 // Setters for global variables
 
@@ -1044,6 +1053,16 @@ function setSoundPauseWhenHidden(pause) { soundPauseWhenHidden = pause; audioPag
  *  @param {boolean} pause
  *  @memberof Settings */
 function setSoundPauseWhenBlurred(pause) { soundPauseWhenBlurred = pause; audioPageChange(); audioPageSettingChange?.(); }
+
+/** Set the longest startup waits for each sound file, for the sounds made after
+ *  @param {number} seconds - 0 for no limit
+ *  @memberof Settings */
+function setSoundLoadTimeout(seconds)
+{
+    ASSERT(isNumber(seconds) && seconds >= 0 && seconds < Infinity,
+        'setSoundLoadTimeout: seconds must be a finite number, 0 for no limit', seconds);
+    soundLoadTimeout = seconds;
+}
 
 /** Set if watermark with FPS should be shown
  *  @param {boolean} show

@@ -99,6 +99,19 @@ smokeRun(async ()=>
     instance.stop();
     await quiet();
     check('and stops', !instance.isPlaying() && await loudest(()=> {}, 1e-3, 400) < 1e-3);
+
+    // music played before its file is in is heard once it is, a real file decoded by the browser
+    const samples = 22050, wav = new DataView(new ArrayBuffer(44 + samples * 2));
+    const text = (at, s)=> [...s].forEach((c, i)=> wav.setUint8(at + i, c.charCodeAt(0)));
+    text(0, 'RIFF'), wav.setUint32(4, 36 + samples * 2, true), text(8, 'WAVEfmt '), wav.setUint32(16, 16, true);
+    wav.setUint16(20, 1, true), wav.setUint16(22, 1, true), wav.setUint32(24, 44100, true), wav.setUint32(28, 88200, true);
+    wav.setUint16(32, 2, true), wav.setUint16(34, 16, true), text(36, 'data'), wav.setUint32(40, samples * 2, true);
+    for (let i = 0; i < samples; ++i) wav.setInt16(44 + i * 2, Math.sin(i * .06) * 2e4, true);
+    const song = new Sound(URL.createObjectURL(new Blob([wav], {type: 'audio/wav'})));
+    let music;
+    const songPeak = await loudest(()=> music = song.playMusic(), .01);
+    check('music played while its file loads is heard once it is in', songPeak > .01 && music.isPlaying(), songPeak);
+    music.stop();
     setAudioMasterEffect();
 });
 </script>

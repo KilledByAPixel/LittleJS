@@ -822,19 +822,28 @@ A higher pitch plays the whole sound faster, the delays between its layers too. 
 
 ### How do I play music?
 
-Load an mp3 or ogg file with the regular `Sound` class and play it with `playMusic`, which loops by default. A file loads in the background, and a sound that has not loaded yet plays nothing, so play it from the callback the `Sound` calls once it has loaded, or failed to, which `isLoaded()` tells apart.
+Load an mp3 or ogg file with the regular `Sound` class and play it with `playMusic`, which loops by default. Music played before its file has loaded starts by itself once it has.
 
 ```javascript
-// load an mp3/ogg and loop it once it has loaded
-let trackInstance;
-const track = new Sound('music.mp3', undefined, undefined, undefined, (sound)=>
+let song, songInstance;
+function gameInit()
 {
-    if (sound.isLoaded())
-        trackInstance = sound.playMusic(1, true); // volume, loop
-});
+    song = new Sound('music.mp3');
+    songInstance = song.playMusic(.5); // volume, loops by default
+}
 ```
 
-Music pauses automatically while the page is hidden, another tab shown or the window minimized, and resumes when it comes back; `setSoundPauseWhenBlurred(true)` pauses it when the window loses focus too. `playMusic` returns a `SoundInstance`; keep it and call `trackInstance?.stop()` to halt playback, the `?.` for when it has not started.
+The game waits for a sound file made in `gameInit()` before it starts, so a long song holds up a player on a slow connection. To start without it, make the sound with no file and load it after:
+
+```javascript
+    song = new Sound;
+    song.loadSound('music.mp3').catch(console.warn); // the game does not wait for this
+    songInstance = song.playMusic(.5); // starts once it has loaded
+```
+
+`setSoundLoadTimeout(5)`, called before the sounds are made, limits the wait for every other sound file to 5 seconds, so one that is slow or never answers does not keep the game from starting. A sound that takes longer can be played once it is in; until then `play` does nothing.
+
+Music pauses automatically while the page is hidden, another tab shown or the window minimized, and resumes when it comes back; `setSoundPauseWhenBlurred(true)` pauses it when the window loses focus too. `playMusic` returns a `SoundInstance`; keep it and call `songInstance?.stop()` to halt playback, or to keep music that is still loading from starting; the `?.` is for when sound is turned off.
 
 ### Why doesn't my audio play until the user clicks something?
 

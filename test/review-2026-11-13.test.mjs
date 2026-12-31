@@ -122,24 +122,28 @@ test('a video stopped or paused while the page is hidden stays so when it shows,
     }
 });
 
-test('the FAQ\'s music answer plays the track once its file has loaded', async ()=>
+test('both of the FAQ\'s music answers play the track once its file has loaded', async ()=>
 {
     const faq = readFileSync(new URL('../FAQ.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-    const answer = faq.slice(faq.indexOf('### How do I play music?'));
-    const start = answer.indexOf('```javascript\n') + 14, code = answer.slice(start, answer.indexOf('\n```', start));
-    assert.match(code, /new Sound/);
-    let complete;
-    const { run } = loadEngine({fetch: ()=> new Promise((resolve)=> complete = resolve),
-        StereoPannerNode: class { connect(n) { return n; } disconnect() {} }});
-    run(`audioContext.decodeAudioData = async ()=> ({sampleRate: 44100, length: 44100}); var starts = 0;
-        audioContext.createBufferSource = ()=> ({playbackRate: {value: 1}, connect(n) { return n; },
-            addEventListener() {}, start() { ++starts; }, stop() {}});`);
-    run(code.replace(/^(let|const) /gm, 'var '));
-    assert.equal(run('starts'), 0, 'nothing before it loads');
-    complete({ok: true, arrayBuffer: async ()=> new ArrayBuffer(0)});
-    await new Promise((resolve)=> setTimeout(resolve, 0));
-    assert.equal(run('starts'), 1, 'then it plays');
-    assert.equal(run('!!trackInstance'), true, 'and the instance is kept to stop it');
+    const answer = faq.slice(faq.indexOf('### How do I play music?')).split('\n### ')[0];
+    const [waits, background] = [...answer.matchAll(/```javascript\n([^]*?)\n```/g)].map((m)=> m[1]);
+    assert.match(waits, /new Sound\('/);
+    assert.match(background, /new Sound;[^]*loadSound/);
+    for (const code of [waits + '\ngameInit();', 'var song, songInstance;' + background])
+    {
+        let complete;
+        const { run } = loadEngine({fetch: ()=> new Promise((resolve)=> complete = resolve),
+            StereoPannerNode: class { connect(n) { return n; } disconnect() {} }});
+        run(`audioContext.decodeAudioData = async ()=> ({sampleRate: 44100, length: 44100}); var starts = 0;
+            audioContext.createBufferSource = ()=> ({playbackRate: {value: 1}, connect(n) { return n; },
+                addEventListener() {}, start() { ++starts; }, stop() {}});`);
+        run(code.replace(/^(let|const) /gm, 'var '));
+        assert.equal(run('starts'), 0, 'nothing before it loads');
+        complete({ok: true, arrayBuffer: async ()=> new ArrayBuffer(0)});
+        await new Promise((resolve)=> setTimeout(resolve, 0));
+        assert.equal(run('starts'), 1, 'then it plays');
+        assert.equal(run('songInstance.isPlaying()'), true, 'and the instance is kept to stop it');
+    }
 });
 
 test('the FAQ\'s on screen answer sees an object with the camera turned', ()=>

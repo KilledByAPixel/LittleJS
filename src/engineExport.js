@@ -123,6 +123,7 @@ export
     soundDefaultTaper,
     soundPauseWhenHidden,
     soundPauseWhenBlurred,
+    soundLoadTimeout,
 
     // Setters for globals
     setCameraPos,
@@ -191,6 +192,7 @@ export
     setSoundDefaultTaper,
     setSoundPauseWhenHidden,
     setSoundPauseWhenBlurred,
+    setSoundLoadTimeout,
     setDebugWatermark,
     setDebugKey,
     setDebugKeysAlways,

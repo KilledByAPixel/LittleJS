@@ -144,14 +144,16 @@ function audioPagePaused()
 
 // sound instances whose start failed only because the context was not running, like music started in gameInit
 // before the first input, each with the time it tried; they start once the context runs unless paused or stopped
-// first, and a one shot drops out once it would have ended anyway, so a backlog of sounds can't all play at once
+// first, and a one shot drops out once it would have ended anyway, so a backlog of sounds can't all play at once;
+// music whose file is not in yet waits here too, loadSound starts it
 const audioWaitingInstances = new Map;
 function audioWaitingPrune(now=performance.now())
 {
     for (const [instance, startTime] of audioWaitingInstances)
     {
-        const remaining = (instance.getDuration() - instance.pausedTime) / instance.rate;
-        if (!instance.loop && now - startTime > remaining * 1e3)
+        const duration = instance.getDuration(); // 0 while its file loads, when it can not be over
+        const remaining = (duration - instance.pausedTime) / instance.rate;
+        if (!instance.loop && duration && now - startTime > remaining * 1e3)
             audioWaitingInstances.delete(instance);
     }
 }
@@ -373,13 +375,16 @@ class Sound
             // load the audio file, a URL object as bundlers give works like its string;
             // report failures rather than leaving an unhandled rejection, the sound just stays unloaded and silent
             const filename = asset + '';
-            engineAddLoad(this.loadSound(filename).catch(e=> // startup waits for it, and a release build says why too
+            const load = this.loadSound(filename).catch(e=> // a release build says why too
             {
                 console.warn('Sound load failed for', filename, '-', e?.message ?? e);
                 // failed, not loaded and its callback threw; one that throws here says so, a load is no place to stop
                 try { this.loadedPercent === 1 || this.onloadCallback?.(this); }
                 catch (callbackError) { console.warn('Sound onloadCallback failed for', filename, '-', callbackError); }
-            }));
+            });
+            // startup waits for it, up to the time limit if there is one
+            engineAddLoad(!soundLoadTimeout ? load :
+                Promise.race([load, new Promise(resolve=> setTimeout(resolve, soundLoadTimeout*1e3))]));
         }
     }
 
@@ -506,13 +511,19 @@ class Sound
     { return this.play(pos, volume, pitch, randomnessScale, true, paused); }
 
     /** Play a music track that loops by default
+     *  - Music whose file is still loading returns an instance that starts on its own once it is in, unless paused
+     *    or stopped first; only the newest waits, so asking again while it loads does not play it twice
      *  @param {number} [volume] - Volume to play the music at
      *  @param {boolean} [loop] - Should the music loop?
      *  @param {boolean} [paused] - Should the music start paused
-     *  @return {SoundInstance|undefined} - The sound instance, or undefined if sound is disabled, not loaded, or running in headless mode
+     *  @return {SoundInstance|undefined} - The sound instance, or undefined if sound is disabled or running in headless mode
      */
     playMusic(volume=1, loop=true, paused=false)
-    { return this.play(undefined, volume, 1, 0, loop, paused); }
+    {
+        const instance = this.play(undefined, volume, 1, 0, loop, paused);
+        if (instance || !soundEnable || headlessMode || this.isLoaded()) return instance;
+        return new SoundInstance(this, volume, 1, undefined, loop, paused); // waits for its file
+    }
 
     /** Play the sound as a musical note with a semitone offset
      *  This can be used to play music with chromatic scales
@@ -540,6 +551,8 @@ class Sound
     isLoaded() { return this.loadedPercent === 1; }
     
     /** Loads a sound from a URL and decodes it into sample data
+    *  - Startup does not wait for it, so a long song can load this way while the game runs: make the sound with no
+    *    file, `new Sound()`, then call this; it rejects if the file can not be loaded, for the game to catch
     *  @param {string} filename
     *  @return {Promise<void>} */
     async loadSound(filename)
@@ -557,7 +570,13 @@ class Sound
         this.sampleBuffer = audioBuffer;
         this._sampleChannels = undefined; // samples read from a sound loaded before are that sound's, not this one's
         this.loadedPercent = 1;
-        this.onloadCallback?.(this);
+        try { this.onloadCallback?.(this); }
+        finally
+        {
+            // music played before the file was in starts now, after the callback, which may have played it itself
+            for (const instance of [...audioWaitingInstances.keys()])
+                instance.sound === this && instance.resume();
+        }
     }
 }
 
@@ -659,10 +678,13 @@ class SoundInstance
 
         // build the shared buffer if it was not made at load time, then play it
         this.sound.buildSampleBuffer();
-        this.source = this.sound.sampleBuffer ?
+        const hasSamples = this.sound.sampleBuffer || this.sound._sampleChannels; // none until its file is in
+        this.source = !hasSamples ? undefined : this.sound.sampleBuffer ?
             playAudioBuffer(this.sound.sampleBuffer, this.volume, this.rate, this.pan, this.loop, this.gainNode, offset, this.sourceEnded, this.output, this.pannerNode) :
             playSamples(this.sound.sampleChannels, this.volume, this.rate, this.pan, this.loop, this.sound.sampleRate, this.gainNode, offset, this.sourceEnded, this.output, this.pannerNode);
-        audioWaitingInstances.delete(this);
+        // only the newest play of each sound waits, a loop a game plays again each frame is one loop
+        for (const other of audioWaitingInstances.keys())
+            other.sound === this.sound && audioWaitingInstances.delete(other);
         if (this.source)
         {
             this.startTime = audioContext.currentTime;
@@ -672,15 +694,12 @@ class SoundInstance
         else
         {
             // the sound could not start, keep the place so a later resume picks it up,
-            // which happens on its own when it failed only because audio is not running yet
+            // which happens on its own when it failed only because audio is not running or its file is not in yet
             this.startTime = this.gainNode = this.pannerNode = undefined;
             this.pausedTime = offset;
-            if (!audioIsRunning())
+            if (!audioIsRunning() || !hasSamples)
             {
-                // only the newest of each sound waits, a loop a game plays again each frame is one loop
                 audioWaitingPrune();
-                for (const other of audioWaitingInstances.keys())
-                    other.sound === this.sound && audioWaitingInstances.delete(other);
                 audioWaitingInstances.set(this, performance.now());
             }
         }
