@@ -2,19 +2,20 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadEngine } from './vmEngine.mjs';
 
-// A discard in a shader costs a phone's chip its early test for hidden pixels even when it never runs, so the 3D
-// plugin keeps a second program without one for the draws that have nothing to cut out, and a Shader that says so with
-// cutout = false is built without one. That they look the same is checked in test/browser/draw3d.html.
+// A discard in a shader costs a phone's chip its early test for hidden pixels even when it never runs, so a Shader with
+// cutout = false is built without one, and with render3D.solidShader on the 3D plugin draws what has nothing to cut out
+// with a second program without one. That they look the same is checked in test/browser/draw3d.html.
 
 // the 3D pass on a WebGL context that knows each program's fragment source, and gives for each draw of a frame whether
-// its program may discard; fails refuses to link a program by its fragment source
+// its program may discard, and how many programs were linked; fails refuses to link a program by its fragment source
 function load(fails=()=> false)
 {
     const draws = [];
-    let current;
+    let current, links = 0;
     const calls = {getParameter: ()=> 4096, checkFramebufferStatus: ()=> 36053, getShaderParameter: ()=> true,
         isContextLost: ()=> false, getExtension: ()=> null, getProgramInfoLog: ()=> '', getShaderInfoLog: ()=> '',
         getUniformLocation: (program, name)=> ({program, name}), createShader: (type)=> ({type}), createProgram: ()=> ({}),
+        linkProgram: ()=> { ++links; },
         shaderSource: (shader, source)=> { shader.source = source; },
         attachShader: (program, shader)=> { if (shader.type === 'FRAGMENT_SHADER') program.source = shader.source; },
         getProgramParameter: (program)=> !fails(program.source), useProgram: (program)=> { current = program; }};
@@ -44,12 +45,47 @@ function load(fails=()=> false)
         run('render3D.updateMatrices(); render3DRenderPass(false); o.destroy(true); engineObjectsUpdate()');
         return [...draws];
     };
-    return {run, drawn};
+    return {run, drawn, links: ()=> links};
 }
 
-test('only an opaque draw with a texture uses the program that can cut out', ()=>
+test('with nothing set the plugin builds one program and its depth one, and draws everything with them', ()=>
 {
-    const {drawn} = load();
+    const {drawn, links} = load();
+    const atStart = links();
+    assert.equal(atStart, 2);
+    assert.deepEqual(drawn(''), [true], 'no texture');
+    assert.deepEqual(drawn('o.tileInfo = image; o.transparent = true'), [true], 'a blended one');
+    assert.equal(links(), atStart);
+});
+
+test('solidShader is built once, by its first draw or buildShaders, and again after a lost context', ()=>
+{
+    const {run, drawn, links} = load();
+    const atStart = links();
+    run('render3D.solidShader = true');
+    assert.deepEqual(drawn('o.tileInfo = image'), [true]);
+    assert.equal(links(), atStart, 'nothing used it yet');
+    drawn(''), drawn('');
+    assert.equal(links(), atStart + 1);
+    run('render3DContextLost()');
+    assert.equal(run('render3D.solidProgram'), undefined);
+    run('render3DContextRestored()');
+    assert.deepEqual(drawn(''), [false]);
+    assert.equal(links(), 2*atStart + 2);
+    run('render3D.solidShader = false');
+    assert.deepEqual(drawn(''), [true], 'turned off again');
+
+    const loading = load();
+    loading.run('render3D.solidShader = true; render3D.buildShaders([])');
+    assert.equal(loading.links(), atStart + 1);
+    assert.deepEqual(loading.drawn(''), [false]);
+    assert.equal(loading.links(), atStart + 1);
+});
+
+test('with solidShader only an opaque draw with a texture uses the program that can cut out', ()=>
+{
+    const {run, drawn} = load();
+    run('render3D.solidShader = true');
     assert.deepEqual(drawn(''), [false], 'no texture');
     assert.deepEqual(drawn('o.tileInfo = image'), [true], 'a texture, which may have see through parts');
     assert.deepEqual(drawn('o.tileInfo = image; o.transparent = true'), [false], 'a blended one fades them');
@@ -77,6 +113,6 @@ test('the two programs differ by the discard alone, and with no cutout given the
 test('a device that refuses the program with no discard draws everything with the other', ()=>
 {
     const {run, drawn} = load((source)=> source.includes('extraLights') && !source.includes('discard'));
-    assert.equal(run('!!render3D.program'), true);
+    run('render3D.solidShader = true');
     assert.deepEqual(drawn(''), [true]);
 });

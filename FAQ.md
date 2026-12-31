@@ -743,7 +743,14 @@ groundShader.cutout = false; // no holes, before it first draws
 | One that dissolves or fades in by dropping pixels | `true`, the default |
 | A `transparent` or `additive` object | either, it fades by its alpha both ways |
 
-Things drawn with no Shader need nothing set: the engine uses the faster way by itself for anything with no texture and anything see-through. In a test scene of 2,500 trees and rocks on an iPhone SE from 2020, that took about 16% off the time of a frame, and `cutout = false` about 11% with a Shader on everything.
+- **Turn on `solidShader` if most things have no Shader.** It does the same for what the engine draws with its own shader, anything with no texture and anything see-through, and looks the same:
+
+```javascript
+new Render3DPlugin;
+render3D.solidShader = true; // in gameInit, so it is built with the first frame and not during play
+```
+
+It is off by default because it is one more shader to build when the game starts. Leave it off when your own Shaders draw most of the picture, or when the game already runs well on phones. In a test scene of 2,500 trees and rocks on an iPhone SE from 2020 it took about 16% off the time of a frame, and `cutout = false` about 11% with a Shader on everything.
 
 - **Share meshes.** Objects with the same mesh, texture and Shader are drawn together in one draw call, and an `InstancedMesh3D` draws thousands of copies for less than as many objects.
 - **Draw fewer pixels.** `setCanvasPixelRatio(.75)` draws about half as many and stretches the picture to the same size, a little softer. A ratio above 1 is sharper and costs more, so leave it at 1, the default, on phones that struggle.

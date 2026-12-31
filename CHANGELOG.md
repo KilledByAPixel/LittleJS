@@ -3,6 +3,11 @@
 What changed in each release, newest first. Releases before 1.20.0 are on the
 [GitHub releases page](https://github.com/KilledByAPixel/LittleJS/releases).
 
+## 1.31.11 - 2026-12-31
+
+### New Changes
+- `render3D.solidShader = true` turns on the faster 3D drawing for phones that 1.31.10 had on for every game: things with no texture, and everything blended, drawn with a second shader that never drops pixels. It is off by default now, so a 3D game that does not ask for it builds one shader less when it starts; the FAQ says when it is worth it. `shader.cutout` works as before
+
 ## 1.31.10 - 2026-12-30
 
 ### New Changes

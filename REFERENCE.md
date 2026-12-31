@@ -1467,8 +1467,8 @@ raycastBox(ray, pos, size, rotation)           // distance t to the box, or unde
   after new Render3DPlugin to make lights glow, see the render3dGlow demo
 - Opaque draws drop texels under half alpha, so cut out art like a fence or a leafy tree works and its shadow matches;
   see through draws blend instead, set obj.transparent for a sprite that fades
-- A shader that may drop pixels is slower on phones, even when it drops none. An opaque draw with no texture, and every
-  blended one, uses a shader that can not, on its own; a game's own Shader says so with shader.cutout = false
+- A shader that may drop pixels is slower on phones, even when it drops none. A game's own Shader with no holes says so
+  with shader.cutout = false; for what is drawn with no Shader, render3D.solidShader = true
 - A texture comes before its tint like drawTile, except where per vertex colors are part of the geometry (drawStrip,
   drawRibbon)
 - Y is up and -Z is forward, so the ground is the XZ plane: 2D input maps to it as vec3(move.x, 0, -move.y), forward for
@@ -1685,6 +1685,10 @@ render3D.sortTransparent = true // transparent draws sort far to near by depth a
                                 // orthographic camera too, so alpha and additive mix; false keeps object order
 render3D.frustumCulling = true // drawMesh skips meshes whose bounding sphere is outside the frustum, the wedge of
                                // space the camera can see
+render3D.solidShader = false   // true draws opaque things with no texture, and everything blended, with a second build
+                               // of the plugin's shader that never drops pixels: the same picture, faster on phones.
+                               // For a game slow on phones that draws mostly with no Shader of its own; it is one more
+                               // shader to build, by its first draw or render3D.buildShaders, so set it in gameInit
 render3D.mipmaps = true        // textures sample through mipmaps so they do not shimmer far away, false keeps each
                                // texture's own filtering like 2D; magnification follows tilesPixelated either way
 obj.pixelated = true           // false by default; keep one object's texture pixels hard edged, no mipmaps or blending

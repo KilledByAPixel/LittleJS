@@ -165,6 +165,22 @@ smokeRun(async ()=>
     pixel('3D particles draw', at(3, 2.7), (p)=> p[0] > 40);
     pixel('a 2D draw goes over the 3D scene', [.125, .875], (p)=> smokeNear(p, [255, 255, 0, 255]));
     pixel('nothing draws where nothing is', [.5, .95], (p)=> smokeNear(p, [0, 0, 0, 255]));
+
+    // the same frame with solidShader on, everything held still
+    const picture = ()=>
+    {
+        engineStep(1);
+        const {width, height} = glCanvas, pixels = new Uint8Array(width * height * 4);
+        glContext.readPixels(0, 0, width, height, glContext.RGBA, glContext.UNSIGNED_BYTE, pixels);
+        return pixels;
+    };
+    setPaused(true);
+    const before = picture();
+    render3D.solidShader = true;
+    const after = picture();
+    let differ = 0;
+    before.forEach((v, i)=> differ += v !== after[i]);
+    check('solidShader draws the same picture', !!render3D.solidProgram && !differ, differ);
     checkGLError();
 });
 </script>
