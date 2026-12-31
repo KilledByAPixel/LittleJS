@@ -35,7 +35,7 @@ const engineName = 'LittleJS';
  *  @type {string}
  *  @default
  *  @memberof Engine */
-const engineVersion = '1.31.10';
+const engineVersion = '1.31.11';
 
 /** Frames per second to update
  *  @type {number}
@@ -29293,6 +29293,13 @@ class Render3DPlugin
         this.mipmaps = true;
         /** @property {number} - Anisotropic filtering for textures seen at an angle, 1 to 16, 1 is off; needs mipmaps */
         this.anisotropy = 4;
+        /** @property {boolean} - Draw opaque things that have no texture, and everything blended, with a second build of
+         *  the plugin's shader that never drops pixels: the same picture, faster on phones
+         *  - For a 3D game that draws mostly with no Shader of its own and is slow on phones; for a game's own Shaders
+         *    set cutout to false instead
+         *  - Off by default, since it is one more shader to build, by the first draw that uses it or render3D.buildShaders;
+         *    set it in gameInit, or the pause comes during play */
+        this.solidShader = false;
 
         // shared meshes, every object using one draws in the same batch
         /** @property {Mesh} - A box of size 1 that drawBox uses, for any object that is a box; set the object's scale3D
@@ -29342,7 +29349,7 @@ class Render3DPlugin
         /** @type {WebGLProgram|undefined} */
         this.program = undefined;    // the main program, undefined when not available
         /** @type {WebGLProgram|undefined} */
-        this.solidProgram = undefined; // the main one with no discard, for draws that have nothing to cut out
+        this.solidProgram = undefined; // the main one with no discard, once solidShader has it built
         /** @type {WebGLProgram|undefined} */
         this.currentProgram = undefined; // the program in use during a pass, a Shader's or the main one
         this.lightCount = 0;         // Light3D objects sent this pass
@@ -29857,6 +29864,7 @@ class Render3DPlugin
     /** Build the 3D programs of a list of Shaders side by side, instead of each on its first draw, so a game can do it
      *  while it loads and nothing hitches in play; the page keeps running meanwhile
      *  - Turn shadows on first, so the shaders with vertex code get the program their shadows need too
+     *  - With render3D.solidShader on, the plugin's second shader is built with them
      *  - A draw with one that is still building waits for it
      *  - A shader that does not build rejects the promise in a debug build
      *  @param {Array<Shader>} shaders
@@ -30677,6 +30685,17 @@ function render3DShaderProgram(shader)
     return glFailedPrograms.has(program) ? render3D.program : program;
 }
 
+// the plugin's own program with no discard, for the draws that have nothing to cut out when render3D.solidShader is on
+function render3DSolidProgram()
+{
+    const program = glProgramFinish(render3DSolidStart());
+    return glFailedPrograms.has(program) ? render3D.program : program;
+}
+
+// that program, started when there is none
+const render3DSolidStart = ()=>
+    render3D.solidProgram ||= glProgramStart(RENDER3D_VERTEX_SOURCE, render3DFragmentSource('', '', false));
+
 // a Shader's 3D program, started when it has none
 function render3DShaderStart(shader)
 {
@@ -30755,12 +30774,15 @@ function render3DShadowStart(shader)
         render3DUsesInstanceData(shader.vertexCode), false), RENDER3D_SHADOW_FRAGMENT_SOURCE);
 }
 
-// start every program a list of Shaders draws with in 3D, the depth ones when something is drawn with them
+// start every program a list of Shaders draws with in 3D, the depth ones when something is drawn with them, and the
+// plugin's own with no discard when it is asked for
 function render3DStartShaders(shaders)
 {
     const r = render3D, depth = r.shadows || r.depthTexture;
-    return shaders.flatMap((shader)=>
+    const programs = shaders.flatMap((shader)=>
         [render3DShaderStart(shader), ...(depth && shader.vertexCode ? [render3DShadowStart(shader)] : [])]);
+    r.solidShader && programs.push(render3DSolidStart());
+    return programs;
 }
 
 // a uniform's place in the depth program in use
@@ -30859,12 +30881,8 @@ function render3DInitGL()
     r.attribValues = []; // a fresh context has its own attribute defaults, so nothing sent before it counts
     gl.vertexAttrib4f(8, 0, 0, 0, 0); // an instance's data, zeros for every draw that is not of a set with data
 
-    // the shader, see RENDER3D_VERTEX_SOURCE and render3DFragmentSource, with and without its discard, built side by side
-    const programs = [true, false].map((cutout)=>
-        glProgramStart(RENDER3D_VERTEX_SOURCE, render3DFragmentSource('', '', cutout)));
-    [r.program, r.solidProgram] = programs.map(glProgramFinish);
-    if (glFailedPrograms.has(r.solidProgram))
-        r.solidProgram = undefined; // the other draws everything
+    // the shader, see RENDER3D_VERTEX_SOURCE and render3DFragmentSource
+    r.program = glCreateProgram(RENDER3D_VERTEX_SOURCE, render3DFragmentSource());
 
     // the depth only shader for the shadow map and the camera's depth, see render3DShadowVertexSource
     r.shadowShader = glCreateProgram(render3DShadowVertexSource(), RENDER3D_SHADOW_FRAGMENT_SOURCE);
@@ -31572,10 +31590,10 @@ function render3DSetDrawUniforms(matrix, tileInfo, tint, uvRect, state=render3D)
         return;
     }
 
-    // the program: a Shader's own, compiled by its first draw, or the plugin's, the one with no discard when nothing
-    // can be cut out, a blended draw or one with no texture; switching sends the pass uniforms
+    // the program: a Shader's own, compiled by its first draw, or the plugin's, with solidShader the one with no
+    // discard when nothing can be cut out, a blended draw or one with no texture; switching sends the pass uniforms
     const program = state.shader ? render3DShaderProgram(state.shader) :
-        (state.blend || texture === r.whiteTexture) && r.solidProgram || r.program;
+        r.solidShader && (state.blend || texture === r.whiteTexture) ? render3DSolidProgram() : r.program;
     program === r.currentProgram || render3DUseProgram(program);
     // its own uniforms, when they changed
     state.shader && program !== r.program && glShaderSendUniforms(state.shader, program, render3DUniform);

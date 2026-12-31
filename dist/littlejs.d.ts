@@ -10803,6 +10803,13 @@ declare module "littlejsengine" {
         mipmaps: boolean;
         /** @property {number} - Anisotropic filtering for textures seen at an angle, 1 to 16, 1 is off; needs mipmaps */
         anisotropy: number;
+        /** @property {boolean} - Draw opaque things that have no texture, and everything blended, with a second build of
+         *  the plugin's shader that never drops pixels: the same picture, faster on phones
+         *  - For a 3D game that draws mostly with no Shader of its own and is slow on phones; for a game's own Shaders
+         *    set cutout to false instead
+         *  - Off by default, since it is one more shader to build, by the first draw that uses it or render3D.buildShaders;
+         *    set it in gameInit, or the pause comes during play */
+        solidShader: boolean;
         /** @property {Mesh} - A box of size 1 that drawBox uses, for any object that is a box; set the object's scale3D
          *  and color instead of editing the mesh, which would change every box that uses it */
         boxMesh: Mesh;
@@ -11128,6 +11135,7 @@ declare module "littlejsengine" {
         /** Build the 3D programs of a list of Shaders side by side, instead of each on its first draw, so a game can do it
          *  while it loads and nothing hitches in play; the page keeps running meanwhile
          *  - Turn shadows on first, so the shaders with vertex code get the program their shadows need too
+         *  - With render3D.solidShader on, the plugin's second shader is built with them
          *  - A draw with one that is still building waits for it
          *  - A shader that does not build rejects the promise in a debug build
          *  @param {Array<Shader>} shaders
