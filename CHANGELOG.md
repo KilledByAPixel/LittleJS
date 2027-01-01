@@ -3,6 +3,11 @@
 What changed in each release, newest first. Releases before 1.20.0 are on the
 [GitHub releases page](https://github.com/KilledByAPixel/LittleJS/releases).
 
+## Unreleased
+
+### Fixes
+- Touch works on a computer with a touch screen whose browser does not report it, as desktop Firefox does not: a finger did nothing there, only the mouse did. `isTouchDevice` is still false there, so ask it for what a game looks like and not for whether a finger can play it
+
 ## 1.31.12 - 2027-01-01
 
 ### New Changes
