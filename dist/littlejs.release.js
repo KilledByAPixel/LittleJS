@@ -35,7 +35,7 @@ const engineName = 'LittleJS';
  *  @type {string}
  *  @default
  *  @memberof Engine */
-const engineVersion = '1.31.11';
+const engineVersion = '1.31.12';
 
 /** Frames per second to update
  *  @type {number}
@@ -29863,6 +29863,8 @@ class Render3DPlugin
 
     /** Build the 3D programs of a list of Shaders side by side, instead of each on its first draw, so a game can do it
      *  while it loads and nothing hitches in play; the page keeps running meanwhile
+     *  - The plugin's own shaders, which start to build when it is made, are waited for too, so call this with an empty
+     *    list to wait for those alone
      *  - Turn shadows on first, so the shaders with vertex code get the program their shadows need too
      *  - With render3D.solidShader on, the plugin's second shader is built with them
      *  - A draw with one that is still building waits for it
@@ -30775,14 +30777,14 @@ function render3DShadowStart(shader)
 }
 
 // start every program a list of Shaders draws with in 3D, the depth ones when something is drawn with them, and the
-// plugin's own with no discard when it is asked for
+// plugin's own with no discard when it is asked for; its main two were started with it and are waited for too
 function render3DStartShaders(shaders)
 {
     const r = render3D, depth = r.shadows || r.depthTexture;
     const programs = shaders.flatMap((shader)=>
         [render3DShaderStart(shader), ...(depth && shader.vertexCode ? [render3DShadowStart(shader)] : [])]);
     r.solidShader && programs.push(render3DSolidStart());
-    return programs;
+    return [...programs, r.program, r.shadowShader];
 }
 
 // a uniform's place in the depth program in use
@@ -30862,6 +30864,22 @@ function render3DFreeGL(r)
     r.captureDepth && gl.deleteRenderbuffer(r.captureDepth);
 }
 
+// whether the 3D pass can draw, with the plugin's own programs finished, waiting for them when they are still building
+function render3DProgramsReady()
+{
+    const r = render3D;
+    if (!r.program || !glEnable) return false; // headless, gl disabled, or context lost
+    glProgramFinish(r.program);
+    glProgramFinish(r.shadowShader);
+    if (!glFailedPrograms.has(r.program) && !glFailedPrograms.has(r.shadowShader)) return true;
+
+    // a program that did not build in a release build would fail every draw: 3D stays off, said once, since there is no
+    // program any more, and a lost context that comes back tries again
+    console.error('Render3DPlugin: its shaders did not build on this device, so nothing 3D is drawn');
+    r.program = r.shadowShader = undefined;
+    return false;
+}
+
 function render3DInitGL()
 {
     if (headlessMode) return;
@@ -30881,20 +30899,10 @@ function render3DInitGL()
     r.attribValues = []; // a fresh context has its own attribute defaults, so nothing sent before it counts
     gl.vertexAttrib4f(8, 0, 0, 0, 0); // an instance's data, zeros for every draw that is not of a set with data
 
-    // the shader, see RENDER3D_VERTEX_SOURCE and render3DFragmentSource
-    r.program = glCreateProgram(RENDER3D_VERTEX_SOURCE, render3DFragmentSource());
-
-    // the depth only shader for the shadow map and the camera's depth, see render3DShadowVertexSource
-    r.shadowShader = glCreateProgram(render3DShadowVertexSource(), RENDER3D_SHADOW_FRAGMENT_SOURCE);
-
-    // a program that did not build in a release build would fail every draw: 3D stays off, said once, since the pass
-    // returns when there is no program, and a lost context that comes back tries again
-    if (glFailedPrograms.has(r.program) || glFailedPrograms.has(r.shadowShader))
-    {
-        console.error('Render3DPlugin: its shaders did not build on this device, so nothing 3D is drawn');
-        r.program = r.shadowShader = undefined;
-        return;
-    }
+    // the shader, see RENDER3D_VERTEX_SOURCE and render3DFragmentSource, and the depth only one for the shadow map and
+    // the camera's depth, see render3DShadowVertexSource; they build while the game starts, see render3DProgramsReady
+    r.program = glProgramStart(RENDER3D_VERTEX_SOURCE, render3DFragmentSource());
+    r.shadowShader = glProgramStart(render3DShadowVertexSource(), RENDER3D_SHADOW_FRAGMENT_SOURCE);
 
     // the vertex array of the stream, with the attributes enabled once; each mesh has its own, made by its upload
     r.vao = gl.createVertexArray();
@@ -31714,7 +31722,7 @@ function render3DRender()
 function render3DRenderPass(after2D)
 {
     const gl = glContext, r = render3D;
-    if (!r.program || !glEnable) return; // headless, gl disabled, or context lost
+    if (!render3DProgramsReady()) return;
     render3DUpdateSamplers();
     false&&ASSERT(!r.fogEnd || r.fogStart < r.fogEnd, 'fogStart must be less than fogEnd');
     false&&ASSERT(!glRenderTarget, 'the 3D pass needs the canvas depth buffer, it can not draw into a render target');

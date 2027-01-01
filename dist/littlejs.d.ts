@@ -11134,6 +11134,8 @@ declare module "littlejsengine" {
         flush(): void;
         /** Build the 3D programs of a list of Shaders side by side, instead of each on its first draw, so a game can do it
          *  while it loads and nothing hitches in play; the page keeps running meanwhile
+         *  - The plugin's own shaders, which start to build when it is made, are waited for too, so call this with an empty
+         *    list to wait for those alone
          *  - Turn shadows on first, so the shaders with vertex code get the program their shadows need too
          *  - With render3D.solidShader on, the plugin's second shader is built with them
          *  - A draw with one that is still building waits for it
