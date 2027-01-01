@@ -1902,6 +1902,8 @@ render3D.drawStripUnlit(points, normals, uvs, colors, tileInfo) // same with lig
 render3D.flush()                                          // draw what is pending, automatic when needed
 await render3D.buildShaders(shaders, onProgress)            // build the 3D programs of a list of Shaders while loading, side
                                                           // by side, so none hitches on its first draw; turn shadows on first
+                                                          // waits for the plugin's own shaders too, so the first 3D
+                                                          // frame does not; an empty list waits for those alone
 render3D.bake(()=> { ...draws... })                       // returns the strips drawn inside as a Mesh
 
 // Debug primitives - like debugRect and friends, drawn on top of the scene in debug builds; debugClear clears them too

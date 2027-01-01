@@ -3,6 +3,11 @@
 What changed in each release, newest first. Releases before 1.20.0 are on the
 [GitHub releases page](https://github.com/KilledByAPixel/LittleJS/releases).
 
+## 1.31.12 - 2027-01-01
+
+### New Changes
+- A 3D game starts faster: `new Render3DPlugin` no longer waits for its own shaders, which build while the game makes everything else and are waited for by the first 3D frame, or by `render3D.buildShaders` along with the game's own
+
 ## 1.31.11 - 2026-12-31
 
 ### New Changes

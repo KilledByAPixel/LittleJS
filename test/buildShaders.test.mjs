@@ -90,6 +90,56 @@ test('a broken shader rejects in a debug build and throws at each draw, and in a
     assert.equal(release.errors.length, 2);
 });
 
+// the 3D plugin made on a fake gl, with what it asked about its programs: asked() counts and forgets
+function makePlugin(options)
+{
+    const fake = fakeGL(options), {run} = loadEngine({gl: fake.gl, console: fake.console}, '', 'littlejs.release.js');
+    fake.gl.useProgram = ()=> {}; // the 2D one goes back in use, which is built
+    fake.gl.getUniformLocation = ()=> ({});
+    run(`setHeadlessMode(false); engineInitialized = glEnable = true; glContext = gl; glArrayBuffer = {}; glShader = {};
+        glCanvas = {width: 8, height: 8}; mainCanvasSize = vec2(8); glMaxTextureSize = 4096; new Render3DPlugin;`);
+    const asked = ()=> fake.log.splice(0).filter((name)=> name === 'ask').length;
+    return {...fake, run, asked};
+}
+
+test("the 3D plugin's own shaders build while the game starts, finished by the first 3D frame or buildShaders", async ()=>
+{
+    const {log, run, asked} = makePlugin({polls: 2});
+    assert.equal(starts(log), 2);
+    assert.equal(asked(), 0, 'nothing waits for them as it is made');
+    run('render3DRenderPass(false)');
+    assert.equal(asked(), 2, 'the first frame does');
+    run('render3DRenderPass(false)');
+    assert.equal(asked(), 0, 'and no frame after');
+
+    const loading = makePlugin({polls: 2});
+    await loading.run('render3D.buildShaders([])');
+    assert.equal(loading.asked(), 2);
+    loading.run('render3DRenderPass(false)');
+    assert.equal(loading.asked(), 0);
+
+    // a context that comes back builds them again, and waits for them as late
+    run('render3DContextLost(); render3DContextRestored()');
+    assert.equal(starts(log), 2);
+    assert.equal(asked(), 0);
+    run('render3DRenderPass(false)');
+    assert.equal(asked(), 2);
+});
+
+test("a device that refuses one of the 3D plugin's own shaders is told once, and draws no 3D", async ()=>
+{
+    for (const main of [true, false]) // the main one, which has the lights, and the depth one
+    for (const wait of [false, true])
+    {
+        const {errors, run} = makePlugin({fail: (source)=>
+            source.includes('discard') && source.includes('extraLights') === main});
+        wait && await run('render3D.buildShaders([])');
+        for (let i = 0; i < 3; ++i) run('render3DRenderPass(false)');
+        assert.equal(errors.filter((e)=> e.includes('nothing 3D is drawn')).length, 1);
+        assert.equal(run('render3D.program'), undefined);
+    }
+});
+
 test('a shader let go of, or a context lost, while building ends the wait', async ()=>
 {
     const fake = fakeGL({polls: 1e9}), run = load(fake);
