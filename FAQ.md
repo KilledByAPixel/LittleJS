@@ -960,7 +960,7 @@ if (b && b.alpha)
 }
 ```
 
-You can also branch behavior on `isTouchDevice` if you need to detect touch hardware explicitly.
+`isTouchDevice` is true when the browser says it has a touch screen. Use it for how a game looks, like showing "tap to start" instead of "click to start", and not to decide whether to accept touch: desktop Firefox does not report a touch screen, so it is false there though a finger works. Touch comes in as the mouse either way, so a game that reads the mouse needs no check.
 
 ### Why does a click on a UI button also act in the game?
 

@@ -627,7 +627,7 @@ mouseIsDown(button)                   // Is mouse button down?
 mouseWasPressed(button)               // Was mouse button pressed this frame?
 mouseWasReleased(button)              // Was mouse button released this frame?
 mouseInWindow                         // Is the mouse inside the window?
-isTouchDevice                         // Is this a touch capable device?
+isTouchDevice                         // Does the browser report a touch screen? Desktop Firefox does not, though touch works there
 
 // Pointer Lock
 pointerLockRequest()                  // Request pointer lock on the canvas
