@@ -35,7 +35,7 @@ const engineName = 'LittleJS';
  *  @type {string}
  *  @default
  *  @memberof Engine */
-const engineVersion = '1.31.12';
+const engineVersion = '1.31.13';
 
 /** Frames per second to update
  *  @type {number}
@@ -9381,9 +9381,9 @@ function inputInit()
     // and the page hidden, which a phone switching apps may say without a blur, so no key or finger is held after
     document.addEventListener('visibilitychange', ()=> document.hidden && onBlur());
 
-    // init touch input, its handler checks touchInputEnable itself, so turning it on later works too
-    if (isTouchDevice)
-        touchInputInit();
+    // init touch input, its handler checks touchInputEnable itself, so turning it on later works too; always, since a
+    // browser may send touches and not say so, as desktop Firefox does on a touch screen, where isTouchDevice is false
+    touchInputInit();
 
     function onKeyDown(e)
     {
@@ -9603,8 +9603,9 @@ function inputInit()
                 down.has(id) || touchGamepadGameTouches.delete(id);
             if (ending && !known) return true;
 
-            // the touch gamepad hides under an open level editor, and touch is the editor's mouse then
-            const gamepadOwns = touchGamepadEnable && !touchGamepadPassthrough && !levelEditor.isOpen;
+            // the touch gamepad hides under an open level editor, and touch is the editor's mouse then, as it is the
+            // game's where the browser does not report touch and no gamepad is shown
+            const gamepadOwns = touchGamepadEnable && isTouchDevice && !touchGamepadPassthrough && !levelEditor.isOpen;
             // a finger, whoever takes it, and when, so the mouse events a browser makes from a tap are known for
             // what they are with touch input off too, as Firefox and Safari say nothing of where they came from
             inputTouchLast = true;
@@ -9749,8 +9750,8 @@ function inputUpdate()
     inputCaptureMouse(); // debug builds: the free camera or the 3D editor may have the mouse
     if (headlessMode) return;
 
-    // clear input when lost focus (prevent stuck keys)
-    if (!(touchInputEnable && isTouchDevice) && !document.hasFocus())
+    // clear input when lost focus (prevent stuck keys), but not a finger's, a page in a frame may get none from a touch
+    if (!(touchInputEnable && (isTouchDevice || inputTouchLast)) && !document.hasFocus())
         inputClearDevices(debug && gamepadsEnable);
 
     // update mouse world space position and delta
